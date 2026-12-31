@@ -1,5 +1,5 @@
 // Écrans « Exercices » et « Séances ». Jamais de fenêtre bloquante : STOP doit rester accessible.
-import { LIMITES as L } from './limites.js';
+import { CYCLES, LIMITES as L } from './limites.js';
 import { bloc, seance as nouvelleSeance } from './carnet.js';
 
 export const nomEffet = (e) => (e === 0 ? 'À plat' : `${e > 0 ? 'Lifté' : 'Coupé'} ${Math.abs(e)}`);
@@ -8,7 +8,7 @@ export function resume(e) {
   return [
     `Vitesse ${e.vitesse} %`, nomEffet(e.effet).toLowerCase(), `intervalle ${e.intervalle} s`,
     e.oscillation && 'oscillation', e.elevation !== null && `hauteur ${e.elevation}`,
-    e.alternance > 0 && (e.alternance === 1 ? 'effet alterné à chaque balle' : `effet alterné toutes les ${e.alternance} balles`),
+    e.alternance > 0 && `${CYCLES[e.cycle]} ${e.alternance === 1 ? 'à chaque balle' : `toutes les ${e.alternance} balles`}`,
   ].filter(Boolean).join(', ');
 }
 

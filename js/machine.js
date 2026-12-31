@@ -1,5 +1,6 @@
 // Pilotage de la machine : un seul ordre à la fois, STOP toujours prioritaire.
 import * as P from './protocole.js';
+import { Balayage } from './balayage.js';
 
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 const DEFAUTS = {
@@ -19,6 +20,7 @@ export class Machine {
     this.reglages = { ...REGLAGES_INITIAUX, ...reglages };
     this.surChangement = surChangement;
     this.o = { ...DEFAUTS, ...options };
+    this.balayage = new Balayage(this.o.durees);
     this.elevations = [];
     this.plage = [0, P.ELEVATION_MAX]; // positions possibles : la machine n’indique pas la sienne
     transport.surDeconnexion = () => this.#perdre();
@@ -116,10 +118,47 @@ export class Machine {
 
   /** Mémorise les réglages. Rien n'est transmis tant que la machine n'a pas été démarrée ici. */
   regler(partiel, envoyer = true) {
+    if ('oscillation' in partiel) this.#annulerVisee();
     Object.assign(this.reglages, partiel);
     if (envoyer && (this.etat.marche === 'marche' || this.etat.marche === 'demarrage')) this.reglageDemande = true;
     this.#maj({});
     this.#pomper();
+  }
+
+  /** Oriente la machine en la laissant pivoter le temps calculé, puis en la figeant. */
+  viser(x) {
+    if (this.etat.marche !== 'marche' || this.etat.arretEnAttente) return false;
+    this.balayage.avancer(Date.now());
+    const duree = this.balayage.trajetVers(x);
+    if (duree === null) return false;
+    this.regler({ oscillation: false }, duree === 0);
+    if (duree === 0) return true;
+    this.visee = x;
+    this.reglages.oscillation = true;
+    this.reglageDemande = true;
+    this.#maj({});
+    this.#pomper();
+    return true;
+  }
+
+  signalerButee(cote) {
+    this.balayage.signaler(cote, Date.now());
+    this.#maj({});
+  }
+
+  #annulerVisee() {
+    clearTimeout(this.finVisee);
+    if (this.visee == null) return;
+    this.visee = null;
+    this.reglages.oscillation = false; // l'oscillation n'était active que pour le trajet
+  }
+
+  // Appelé quand la machine a reçu l'ordre : les délais d'envoi à l'aller et à l'arrêt se compensent.
+  #suivreBalayage(pivote) {
+    this.balayage.pivoter(pivote, Date.now());
+    if (!pivote || this.visee == null) return;
+    clearTimeout(this.finVisee);
+    this.finVisee = setTimeout(() => this.regler({ oscillation: false }), this.balayage.trajetVers(this.visee) ?? 0);
   }
 
   elever(sens) {
@@ -149,6 +188,7 @@ export class Machine {
   }
 
   #oublier() {
+    this.#annulerVisee();
     this.elevations = [];
     this.cible = null;
     this.demarrageDemande = false;
@@ -198,6 +238,7 @@ export class Machine {
   async #faireArret() {
     const t = P.arreter(this.ordre);
     await this.#ecrire(t);
+    this.#suivreBalayage(false);
     await pause(this.o.pauseArret);
     await this.#ecrire(t);
     this.#maj({ arretEnAttente: false, marche: 'arret', alerte: '' });
@@ -206,13 +247,18 @@ export class Machine {
   async #faireDemarrage() {
     this.demarrageDemande = false;
     this.reglageDemande = false; // l'ordre de démarrage contient déjà les réglages actuels
-    await this.#ecrire(P.demarrer(this.ordre));
+    const { ordre } = this;
+    await this.#ecrire(P.demarrer(ordre));
+    this.#suivreBalayage(ordre.oscillation);
     if (this.etat.liaison === 'connectee') this.#maj({ marche: 'marche' });
   }
 
   async #faireReglage() {
     this.reglageDemande = false;
-    await this.#ecrire(P.regler(this.ordre));
+    const { ordre } = this;
+    await this.#ecrire(P.regler(ordre));
+    this.#suivreBalayage(ordre.oscillation);
+    this.#maj({});
   }
 
   async #faireElevation() {
@@ -244,6 +290,8 @@ export class Machine {
     if (this.etat.liaison !== 'connectee') return;
     clearInterval(this.minuterie);
     this.annulerCompte();
+    // Un ordre d'oscillation a pu passer sans confirmation : la direction n'est plus sûre.
+    if (this.balayage.pivote || this.reglages.oscillation) this.balayage.oublier();
     this.#oublier();
     const tournait = this.etat.marche !== 'arret' || this.etat.arretEnAttente;
     this.#maj({

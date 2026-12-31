@@ -1,10 +1,13 @@
 // Fausse JT-02 : décode les vraies trames et reproduit le comportement constaté.
+import { Balayage } from './balayage.js';
 import { decoder, ELEVATION_MAX } from './protocole.js';
 
 const MODELE = Uint8Array.of(0x7e, 0x3a, 0x0a, 0x01, 0x02, 0xc5, 0x0d, 0x0a);
 
 export class Simulateur {
   machine = { marche: false, haut: 0, bas: 0, intervalle: 0, oscillation: false, elevation: 12 };
+  // Position réelle de la fausse machine, inconnue de l'application.
+  axe = Object.assign(new Balayage({ droite: 4000, gauche: 4200 }), { x: 0.3 });
   recues = [];
   connecte = false;
   horsPortee = false;
@@ -36,6 +39,7 @@ export class Simulateur {
       const marche = t.commande === 0x05 || e === 1; // un simple réglage démarre la machine
       Object.assign(this.machine, { haut: a, bas: b, intervalle: c, oscillation: d === 1, marche });
     }
+    this.axe.pivoter(this.machine.marche && this.machine.oscillation, Date.now());
     this.surEtat?.(this.machine);
   }
 

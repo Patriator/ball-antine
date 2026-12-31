@@ -79,12 +79,23 @@
       <select id="delai"><option value="0">Aucun</option><option value="5">5 s</option><option value="10">10 s</option><option value="20">20 s</option></select></div>
   </section>
 
+  <section id="direction" class="panneau">
+    <h2>Direction (essai)</h2>
+    <div id="axe" aria-hidden="true"><span></span></div>
+    <p id="dir-etat" class="note"></p>
+    <p id="dir-aide"></p>
+    <div class="deux"><button id="butee-gauche">Elle est à gauche</button><button id="butee-droite">Elle est à droite</button></div>
+    <div class="trois" role="group" aria-label="Orienter la machine"><button data-viser="0">Gauche</button><button data-viser="0.5">Centre</button><button data-viser="1">Droite</button></div>
+    <button id="dir-refaire" class="discret">Refaire le calibrage</button>
+  </section>
+
   <form id="enregistrer" class="panneau">
     <h2>Enregistrer comme exercice</h2>
     <label>Nom <input name="nom" maxlength="40" required autocomplete="off"></label>
     <label class="case"><input type="checkbox" name="hauteur"> Mémoriser aussi la hauteur</label>
-    <label>Alterner lifté, à plat, coupé
+    <label>Alterner les effets
       <select name="alternance"><option value="0">Non</option><option value="1">À chaque balle</option><option value="3">Toutes les 3 balles</option><option value="5">Toutes les 5 balles</option><option value="10">Toutes les 10 balles</option></select></label>
+    <label>Effets alternés <select name="cycle"></select></label>
     <button>Enregistrer</button>
     <p id="enregistre" class="note" role="status"></p>
   </form>

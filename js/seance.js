@@ -1,11 +1,14 @@
 // Déroulement d'une séance. Tout imprévu arrête la machine et attend l'utilisateur.
 const ACTIVES = ['preparation', 'jeu'];
 
-/** Effet à la n-ième balle : lifté, à plat, coupé, puis on recommence. */
+const CYCLES = { 'lift-plat-coupe': [1, 0, -1], 'lift-plat': [1, 0], 'lift-coupe': [1, -1], 'plat-coupe': [0, -1] };
+
+/** Effet à la n-ième balle, selon le cycle de l'exercice. */
 export function effetPour(etape, balles) {
   if (!etape.alternance) return etape.effet;
   const force = Math.abs(etape.effet) || 20;
-  return [force, 0, -force][Math.floor(balles / etape.alternance) % 3];
+  const cycle = CYCLES[etape.cycle];
+  return force * cycle[Math.floor(balles / etape.alternance) % cycle.length] || 0;
 }
 
 export class Seance {

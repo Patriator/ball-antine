@@ -1,6 +1,6 @@
 // Exercices et séances enregistrés sur l'appareil.
 import * as P from './protocole.js';
-import { LIMITES as L } from './limites.js';
+import { CYCLES, LIMITES as L } from './limites.js';
 
 const entier = (v, min, max, defaut) => (Number.isInteger(v) ? Math.min(max, Math.max(min, v)) : defaut);
 const texte = (v, defaut) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, 40) : defaut);
@@ -15,7 +15,8 @@ export function exercice(e = {}) {
     intervalle: entier(e.intervalle, P.INTERVALLE_MIN, P.INTERVALLE_MAX, 5),
     oscillation: e.oscillation === true,
     elevation: Number.isInteger(e.elevation) ? entier(e.elevation, 0, P.ELEVATION_MAX) : null, // null : ne pas toucher
-    alternance: entier(e.alternance, 0, 50, 0), // lifté / à plat / coupé toutes les n balles, 0 = non
+    alternance: entier(e.alternance, 0, 50, 0), // change d'effet toutes les n balles, 0 = non
+    cycle: Object.hasOwn(CYCLES, e.cycle) ? e.cycle : 'lift-plat-coupe',
   };
 }
 
