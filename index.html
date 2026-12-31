@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#eef2ee">
+<title>ball-antine</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icone.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+<script type="module" src="js/app.js"></script>
+</head>
+<body>
+<header>
+  <h1>ball-antine</h1>
+  <p id="statut" role="status">Non connectée</p>
+  <button id="deconnecter" class="discret" hidden>Quitter</button>
+</header>
+
+<p id="alerte" role="alert" hidden></p>
+
+<main id="accueil">
+  <h2>Avant de commencer</h2>
+  <ol>
+    <li>Allume la JT-02.</li>
+    <li>Ferme l’application officielle sur le téléphone.</li>
+    <li>Garde la télécommande sur toi : le STOP de l’application ne passe plus si le Bluetooth coupe.</li>
+  </ol>
+  <button id="connecter" class="principal">Connecter la machine</button>
+  <button id="simuler">Essayer sans la machine</button>
+  <p id="erreur" class="note" role="alert"></p>
+</main>
+
+<main id="pilotage" hidden>
+  <section class="tir" aria-label="Rotation des roues">
+    <div class="roue" id="roue-haut"><svg viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="45"/><path d="M50 9v18M50 73v18M9 50h18M73 50h18"/></svg><p>Haute <output id="haut"></output></p></div>
+    <p class="effet-nom" id="effet-nom"></p>
+    <div class="roue inverse" id="roue-bas"><svg viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="45"/><path d="M50 9v18M50 73v18M9 50h18M73 50h18"/></svg><p>Basse <output id="bas"></output></p></div>
+  </section>
+
+  <section class="reglages" aria-label="Réglages">
+    <div class="reglage" data-cle="vitesse"><label for="vitesse">Vitesse</label><output></output>
+      <button aria-label="Vitesse moins 1">−</button><input id="vitesse" type="range"><button aria-label="Vitesse plus 1">+</button></div>
+    <p id="limite" class="note" hidden>Vitesse limitée pour garder l’effet choisi.</p>
+    <div class="reglage" data-cle="effet"><label for="effet">Effet</label><output></output>
+      <button aria-label="Plus coupé">−</button><input id="effet" type="range"><button aria-label="Plus lifté">+</button></div>
+    <div class="reglage" data-cle="intervalle"><label for="intervalle">Intervalle</label><output></output>
+      <button aria-label="Intervalle moins 1">−</button><input id="intervalle" type="range"><button aria-label="Intervalle plus 1">+</button></div>
+
+    <div class="ligne"><label for="oscillation">Oscillation gauche-droite</label><input id="oscillation" type="checkbox" role="switch"></div>
+
+    <div class="ligne"><div><span>Élévation</span> <output id="elevation"></output><button id="repere" class="discret">Elle est au plus bas</button></div>
+      <div class="paire"><button id="descendre" aria-label="Baisser d’un cran">▼</button><button id="monter" aria-label="Monter d’un cran">▲</button></div></div>
+
+    <div class="ligne"><label for="delai">Délai avant le départ</label>
+      <select id="delai"><option value="0">Aucun</option><option value="5">5 s</option><option value="10">10 s</option><option value="20">20 s</option></select></div>
+  </section>
+
+  <section id="simulateur" hidden>
+    <h2>Machine simulée</h2>
+    <p id="sim-etat"></p>
+    <button id="sim-couper">Couper la liaison 5 s</button>
+  </section>
+</main>
+
+<footer id="commandes" hidden>
+  <button id="demarrer" class="principal">Démarrer</button>
+  <button id="stop">STOP</button>
+</footer>
+</body>
+</html>
