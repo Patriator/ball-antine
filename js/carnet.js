@@ -1,10 +1,19 @@
 // Exercices et séances enregistrés sur l'appareil.
 import * as P from './protocole.js';
-import { CYCLES, LIMITES as L } from './limites.js';
+import { CYCLES, LIMITES as L, ZONES_MAX, nomZone } from './limites.js';
 
 const entier = (v, min, max, defaut) => (Number.isInteger(v) ? Math.min(max, Math.max(min, v)) : defaut);
 const texte = (v, defaut) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, 40) : defaut);
 export const nouvelId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+
+/** Étape d'un parcours. effet : null = celui de l'exercice, sinon 1 lifté, 0 à plat, -1 coupé. */
+export function etapeZone(z = {}) {
+  return {
+    zone: nomZone(z.zone) ? z.zone : 0.5,
+    balles: entier(z.balles, ...L.ballesZone, 3),
+    effet: [1, 0, -1].includes(z.effet) ? z.effet : null,
+  };
+}
 
 export function exercice(e = {}) {
   return {
@@ -17,6 +26,7 @@ export function exercice(e = {}) {
     elevation: Number.isInteger(e.elevation) ? entier(e.elevation, 0, P.ELEVATION_MAX) : null, // null : ne pas toucher
     alternance: entier(e.alternance, 0, 50, 0), // change d'effet toutes les n balles, 0 = non
     cycle: Object.hasOwn(CYCLES, e.cycle) ? e.cycle : 'lift-plat-coupe',
+    parcours: Array.isArray(e.parcours) ? e.parcours.slice(0, ZONES_MAX).map(etapeZone) : [], // vide : fixe ou oscillation libre
   };
 }
 
@@ -48,6 +58,7 @@ const EXEMPLES = {
     { id: 'coupe', nom: 'Balles coupées', effet: -20 },
     { id: 'deplacements', nom: 'Déplacements', intervalle: 6, oscillation: true },
     { id: 'effets', nom: 'Effets alternés', effet: 20, intervalle: 6, alternance: 5 },
+    { id: 'gauche-droite', nom: 'Liftées à gauche, à plat à droite', effet: 20, parcours: [{ zone: 0, balles: 3, effet: 1 }, { zone: 1, balles: 3, effet: 0 }] },
   ],
   seances: [
     { id: 'decouverte', nom: 'Découverte', blocs: [{ exercice: 'regularite' }, { exercice: 'lift' }, { exercice: 'coupe' }] },

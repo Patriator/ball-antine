@@ -141,6 +141,10 @@ export class Machine {
     return true;
   }
 
+  get directionConnue() {
+    return this.balayage.x !== null && this.balayage.durees !== null;
+  }
+
   signalerButee(cote) {
     this.balayage.signaler(cote, Date.now());
     this.#maj({});

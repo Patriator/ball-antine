@@ -1,5 +1,5 @@
 // Réseau d'abord, copie locale si le court n'a pas de réseau.
-const CACHE = 'ball-antine-3';
+const CACHE = 'ball-antine-4';
 const FICHIERS = ['./', 'index.html', 'style.css', 'manifest.webmanifest', 'icone.svg',
   'js/app.js', 'js/machine.js', 'js/protocole.js', 'js/bluetooth.js', 'js/simulateur.js',
   'js/carnet.js', 'js/seance.js', 'js/vues.js', 'js/limites.js', 'js/balayage.js'];

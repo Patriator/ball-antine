@@ -3,9 +3,10 @@ import { Machine, REGLAGES_INITIAUX } from './machine.js';
 import { TransportBluetooth, bluetoothDisponible } from './bluetooth.js';
 import { Simulateur } from './simulateur.js';
 import { Seance } from './seance.js';
-import { CYCLES } from './limites.js';
-import { exercice, lireCarnet, derouler } from './carnet.js';
-import { nomEffet, resume, vueExercices, vueSeances } from './vues.js';
+import { CYCLES, nomZone } from './limites.js';
+import { plusLongTrajet } from './balayage.js';
+import { exercice, etapeZone, lireCarnet, derouler } from './carnet.js';
+import { editeurParcours, nomEffet, resume, vueExercices, vueSeances } from './vues.js';
 
 const $ = (id) => document.getElementById(id);
 const CLE = 'ball-antine.reglages';
@@ -23,6 +24,7 @@ let machine = null;
 let verrou = null;
 let seance = null;
 let minuterieSim;
+let parcours = [etapeZone({ zone: 0 }), etapeZone({ zone: 1 })];
 let vue = 'pilotage';
 const carnet = lireCarnet(localStorage.getItem(CLE_CARNET));
 const options = { capacite: 50, voix: true };
@@ -112,8 +114,10 @@ function afficher(m) {
 
 function lireDurees() {
   try {
-    const { droite, gauche } = JSON.parse(localStorage.getItem(CLE_BALAYAGE));
-    if ([droite, gauche].every((d) => Number.isFinite(d) && d > 500 && d < 60000)) return { droite, gauche };
+    const { droite, gauche, pause } = JSON.parse(localStorage.getItem(CLE_BALAYAGE));
+    if ([droite, gauche].every((d) => Number.isFinite(d) && d > 500 && d < 60000)) {
+      return { droite, gauche, pause: ['gauche', 'droite'].includes(pause) ? pause : 'aucune' };
+    }
   } catch { /* pas encore calibré */ }
   return null;
 }
@@ -137,10 +141,29 @@ function afficherDirection(m) {
     : b.pivote && m.visee == null ? 'Tu peux continuer à toucher les butées pour affiner la mesure.'
       : b.pivote ? 'Orientation en cours…'
         : !b.durees ? 'Trémie vide, démarre avec l’oscillation, puis touche un bouton à chaque butée.'
-          : b.x === null ? 'Position inconnue : amène la machine en butée, puis indique le côté.'
+          : b.x === null ? 'Position inconnue : démarre avec l’oscillation et touche un bouton quand elle arrive en butée.'
             : enMarche ? 'Choisis une direction et vérifie où elle s’arrête.' : 'Démarre la machine pour l’orienter.';
   for (const z of document.querySelectorAll('[data-viser]')) z.disabled = !enMarche || !b.durees || b.x === null;
-  $('dir-refaire').hidden = !b.durees;
+  $('dir-refaire').hidden = $('dir-pause').hidden = !b.durees;
+  if (b.durees) $('dir-pause').lastElementChild.value = b.durees.pause;
+}
+
+function dureeParcours() {
+  const note = $('parcours-duree');
+  if (!note) return;
+  const durees = machine?.balayage.durees;
+  const max = durees ? plusLongTrajet(parcours, durees) : 0;
+  const trop = max > (machine?.reglages.intervalle ?? 5) * 1000;
+  note.textContent = !durees ? 'Calibre la direction ci-dessus avant de lancer un parcours.'
+    : `Trajet le plus long : ${secondes(max)}.${trop ? ' Des balles partiront pendant ce trajet ; elles ne comptent pas pour la zone.' : ''}`;
+}
+
+function montrerParcours() {
+  const oui = $('enregistrer').elements.mode.value === 'parcours';
+  $('parcours').hidden = !oui;
+  if (!oui) return;
+  editeurParcours($('parcours'), parcours, dureeParcours);
+  dureeParcours();
 }
 
 function signaler(cote) {
@@ -158,6 +181,8 @@ function afficherSeance() {
   $('sc-detail').textContent = resume({ ...e, effet: phase === 'jeu' ? machine.reglages.effet : e.effet });
   $('sc-barre').value = balles / e.balles;
   $('sc-message').textContent = message;
+  const { zone } = seance;
+  $('sc-zone').textContent = !zone ? '' : phase === 'jeu' && zone.enPlace ? `Zone : ${nomZone(zone.zone)}` : `Prochaine zone : ${nomZone(zone.zone)}`;
   $('sc-suite').textContent = suivante ? `Ensuite : ${suivante.nom}${suivante.series > 1 ? ` (série ${suivante.serie})` : ''}` : 'Dernier bloc';
   $('sc-tremie').textContent = `Trémie : environ ${Math.max(0, tremie)} balles`;
 }
@@ -172,6 +197,16 @@ function annoncer(phrase) {
 
 function lancerSeance(etapes) {
   if (!etapes.length || seance || machine.etat.liaison !== 'connectee' || machine.etat.arretEnAttente) return;
+  if (etapes.some((e) => e.parcours.length) && !machine.directionConnue) {
+    montrer('pilotage');
+    $('avis').textContent = machine.balayage.durees
+      ? 'Avant ce parcours, indique une butée dans « Direction » : l’application ne connaît pas encore la position de la machine.'
+      : 'Avant ce parcours, calibre le balayage dans « Direction ».';
+    $('avis').hidden = false;
+    $('direction').scrollIntoView({ block: 'center' });
+    return;
+  }
+  $('avis').hidden = true;
   seance = new Seance(machine, etapes, {
     capacite: options.capacite,
     annoncer,
@@ -206,6 +241,9 @@ function dessiner() {
       $('enregistrer').elements.nom.value = e.nom;
       $('enregistrer').elements.alternance.value = e.alternance;
       $('enregistrer').elements.cycle.value = e.cycle;
+      $('enregistrer').elements.mode.value = e.parcours.length ? 'parcours' : 'libre';
+      if (e.parcours.length) parcours = structuredClone(e.parcours);
+      montrerParcours();
       montrer('pilotage');
     },
   });
@@ -214,6 +252,7 @@ function dessiner() {
 
 function montrer(nom) {
   vue = nom;
+  $('avis').hidden = true;
   afficher(machine);
   scrollTo(0, 0);
 }
@@ -277,6 +316,14 @@ $('dir-refaire').addEventListener('click', () => {
   machine.balayage.x = null;
   afficher(machine);
 });
+$('dir-pause').lastElementChild.addEventListener('change', (e) => {
+  machine.balayage.avancer(Date.now());
+  machine.balayage.durees.pause = e.target.value;
+  machine.balayage.attente = 0;
+  localStorage.setItem(CLE_BALAYAGE, JSON.stringify(machine.balayage.durees));
+  dureeParcours();
+});
+$('enregistrer').elements.mode.addEventListener('change', montrerParcours);
 // Le repère glisse pendant le balayage.
 setInterval(() => { if (machine?.balayage.pivote && !seance && vue === 'pilotage') afficherDirection(machine); }, 100);
 $('enregistrer').elements.cycle.append(...Object.entries(CYCLES).map(([v, t]) => new Option(t, v)));
@@ -290,7 +337,7 @@ for (const b of document.querySelectorAll('#onglets button')) b.addEventListener
 
 $('enregistrer').addEventListener('submit', (ev) => {
   ev.preventDefault();
-  const { nom, hauteur, alternance, cycle } = ev.target.elements;
+  const { nom, hauteur, alternance, cycle, mode } = ev.target.elements;
   const ancien = carnet.exercices.find((e) => e.nom === nom.value.trim());
   const e = exercice({
     ...machine.reglages,
@@ -300,6 +347,7 @@ $('enregistrer').addEventListener('submit', (ev) => {
     elevation: hauteur.checked && !hauteur.disabled ? machine.etat.elevation : null,
     alternance: Number(alternance.value),
     cycle: cycle.value,
+    parcours: mode.value === 'parcours' ? structuredClone(parcours) : [],
   });
   if (ancien) carnet.exercices[carnet.exercices.indexOf(ancien)] = e;
   else carnet.exercices.push(e);

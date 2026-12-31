@@ -6,32 +6,48 @@ const TOLERANCE = 0.03;
 export class Balayage {
   x = null; // null : position inconnue
   sens = 1; // 1 = vers la droite, -1 = vers la gauche
+  attente = 0; // reste de pause en butée avant de repartir, en ms
   depuis = null; // instant du dernier calcul, null si elle ne pivote pas
   mesures = [];
 
+  /** durees : { droite, gauche } en ms, de butée à butée ; pause : côté où elle marque un arrêt. */
   constructor(durees = null) {
-    this.durees = durees; // { droite, gauche } : ms pour traverser vers la droite, vers la gauche
+    this.durees = durees && { pause: 'aucune', ...durees };
   }
 
   get pivote() { return this.depuis !== null; }
 
-  #duree(sens) { return sens > 0 ? this.durees.droite : this.durees.gauche; }
+  // Avec une pause d'un côté, on suppose le même temps de trajet dans les deux sens :
+  // la différence mesurée est la pause.
+  #trajet(sens) {
+    const { droite, gauche, pause } = this.durees;
+    return pause === 'aucune' ? (sens > 0 ? droite : gauche) : Math.min(droite, gauche);
+  }
+
+  #pause(cote) {
+    const { droite, gauche, pause } = this.durees;
+    return pause === cote ? Math.abs(droite - gauche) : 0;
+  }
 
   /** Met la position à jour jusqu'à l'instant t. */
   avancer(t) {
     if (this.depuis === null) return;
-    let reste = t - this.depuis;
+    let reste = Math.max(0, t - this.depuis);
     this.depuis = t;
     if (this.x === null || !this.durees) return;
     for (;;) {
-      const duree = this.#duree(this.sens);
+      const attendu = Math.min(this.attente, reste);
+      this.attente -= attendu;
+      reste -= attendu;
+      const duree = this.#trajet(this.sens);
       const jusquaButee = (this.sens > 0 ? 1 - this.x : this.x) * duree;
-      if (reste < jusquaButee) {
+      if (reste < jusquaButee || reste === 0) {
         this.x += (this.sens * reste) / duree;
         return;
       }
       reste -= jusquaButee;
       this.x = this.sens > 0 ? 1 : 0;
+      this.attente = this.#pause(this.sens > 0 ? 'droite' : 'gauche');
       this.sens = -this.sens;
     }
   }
@@ -47,6 +63,7 @@ export class Balayage {
 
   oublier() {
     this.x = null;
+    this.attente = 0;
     this.depuis = null;
     this.mesures = [];
   }
@@ -55,6 +72,7 @@ export class Balayage {
   signaler(cote, t) {
     this.x = cote === 'droite' ? 1 : 0;
     this.sens = cote === 'droite' ? -1 : 1;
+    this.attente = 0;
     if (!this.pivote) return;
     this.depuis = t;
     if (this.mesures.at(-1)?.cote === cote) this.mesures = []; // un passage a été manqué
@@ -62,7 +80,12 @@ export class Balayage {
     const { droite, gauche } = this.trajets();
     if (droite.length >= 2 && gauche.length >= 2) {
       const moyenne = (l) => Math.round(l.reduce((a, b) => a + b, 0) / l.length);
-      this.durees = { droite: moyenne(droite), gauche: moyenne(gauche) };
+      this.durees = { pause: this.durees?.pause ?? 'aucune', droite: moyenne(droite), gauche: moyenne(gauche) };
+    }
+    // Si la pause est comptée dans le trajet qui PART de cette butée, l'appui a eu lieu à l'arrivée.
+    if (this.durees) {
+      const partPlusLong = cote === 'gauche' ? this.durees.droite > this.durees.gauche : this.durees.gauche > this.durees.droite;
+      if (partPlusLong) this.attente = this.#pause(cote);
     }
   }
 
@@ -83,8 +106,26 @@ export class Balayage {
     if (this.x === null || !this.durees) return null;
     if (Math.abs(this.x - cible) <= TOLERANCE) return 0;
     const avance = (cible - this.x) * this.sens;
-    if (avance > 0) return avance * this.#duree(this.sens);
+    if (avance > 0) return this.attente + avance * this.#trajet(this.sens);
     const butee = this.sens > 0 ? 1 : 0;
-    return Math.abs(butee - this.x) * this.#duree(this.sens) + Math.abs(cible - butee) * this.#duree(-this.sens);
+    const approche = Math.abs(butee - this.x) * this.#trajet(this.sens);
+    // Arrivée dans la butée visée : inutile d'attendre la fin de la pause.
+    const pause = cible === butee ? 0 : this.#pause(butee ? 'droite' : 'gauche');
+    return this.attente + approche + pause + Math.abs(cible - butee) * this.#trajet(-this.sens);
   }
+}
+
+/** Plus long déplacement entre deux zones d'un parcours, une fois lancé. */
+export function plusLongTrajet(parcours, durees) {
+  const b = new Balayage(durees);
+  b.signaler('gauche', 0);
+  let t = 0;
+  let max = 0;
+  for (let i = 0; i < parcours.length * 3; i++) {
+    const d = b.trajetVers(parcours[i % parcours.length].zone);
+    if (i >= parcours.length) max = Math.max(max, d);
+    b.pivoter(true, t);
+    b.pivoter(false, t += d);
+  }
+  return max;
 }

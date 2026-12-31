@@ -85,6 +85,13 @@ nav button[aria-current] { border-color: var(--court); color: var(--court); }
 .panneau p { margin: 0; }
 .trois { display: grid; grid-template-columns: repeat(3, 1fr); gap: .5rem; }
 #direction { margin-bottom: 1rem; }
+#avis { margin: 0 0 1rem; padding: .75rem 1rem; border: 2px solid var(--court); border-radius: .5rem; background: var(--carte); }
+#parcours { padding: 0; }
+.etape { display: grid; grid-template-columns: 1.1fr 3.5rem 1fr 2.75rem; gap: .375rem; align-items: end; }
+.etape label { font-size: .9375rem; }
+.panneau .etape select, .panneau .etape input { padding: 0 .25rem; font-size: 1rem; }
+.etape button { padding: 0; min-width: 0; }
+#sc-zone { margin: 0 0 .5rem; }
 #axe { position: relative; height: .5rem; margin: .5rem 1rem; border-radius: 1rem; background: var(--trait); }
 #axe span { position: absolute; top: 50%; width: 1.5rem; height: 1.5rem; border: 3px solid var(--court); border-radius: 50%; background: var(--balle); translate: -50% -50%; }
 #axe.inconnue span { visibility: hidden; }

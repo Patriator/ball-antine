@@ -11,6 +11,8 @@ export function effetPour(etape, balles) {
   return force * cycle[Math.floor(balles / etape.alternance) % cycle.length] || 0;
 }
 
+export const SANS_DIRECTION = 'Direction inconnue : termine la séance, puis recale la machine dans « Réglages ».';
+
 export class Seance {
   /** phase : preparation | jeu | recharge | suspendue | finie */
   etat = { phase: 'preparation', index: 0, balles: 0, tremie: 0, reste: 0, message: '' };
@@ -22,6 +24,18 @@ export class Seance {
   }
 
   get etape() { return this.etapes[this.etat.index]; }
+  /** Zone en cours d'un parcours, ou null. */
+  get zone() {
+    const { parcours } = this.etape;
+    return parcours.length ? { ...parcours[this.iZone], enPlace: this.enPlace } : null;
+  }
+
+  #effet() {
+    const { zone } = this;
+    if (zone === null || zone.effet === null) return effetPour(this.etape, this.etat.balles);
+    return zone.effet * (Math.abs(this.etape.effet) || 20) || 0;
+  }
+
   get active() { return ACTIVES.includes(this.etat.phase); }
 
   #maj(partiel) {
@@ -33,6 +47,7 @@ export class Seance {
     this.reglagesAvant = { ...this.machine.reglages };
     this.etat.tremie = this.o.capacite;
     this.ecoule = 0;
+    this.iZone = 0;
     this.minuterie = setInterval(() => this.#tic(), this.o.tic);
     this.#preparer(this.o.delai);
   }
@@ -41,6 +56,8 @@ export class Seance {
     const { nom, serie, series } = this.etape;
     this.limite = Date.now() + delai * this.o.seconde;
     this.prevenu = false;
+    this.orientee = false; // l'ordre d'orientation est parti
+    this.enPlace = false;
     this.#maj({ phase: 'preparation', reste: delai, message: '' });
     if (this.machine.etat.marche !== 'arret') this.machine.arreter();
     const suite = series > 1 ? `, série ${serie} sur ${series}` : '';
@@ -55,6 +72,7 @@ export class Seance {
   #ticPreparation() {
     const m = this.machine;
     if (m.etat.arretEnAttente) return;
+    if (this.zone && !m.directionConnue) return this.suspendre(SANS_DIRECTION);
     const cible = this.etape.elevation;
     if (cible !== null && m.etat.elevation !== cible) {
       if (m.cible !== cible) m.allerElevation(cible);
@@ -69,7 +87,7 @@ export class Seance {
     }
     if (reste > 0) return;
     const { vitesse, intervalle, oscillation } = this.etape;
-    m.regler({ vitesse, intervalle, oscillation, effet: effetPour(this.etape, this.etat.balles) }, false);
+    m.regler({ vitesse, intervalle, oscillation: oscillation && !this.zone, effet: this.#effet() }, false);
     m.demarrer();
     this.dernier = Date.now();
     this.#maj({ phase: 'jeu' });
@@ -86,18 +104,41 @@ export class Seance {
     // Estimation : la machine n'envoie aucun compteur de balles.
     const balles = Math.min(this.etape.balles, Math.floor(this.ecoule / (this.etape.intervalle * this.o.seconde)));
     const nouvelles = balles - this.etat.balles;
-    if (!nouvelles) return;
-    this.#maj({ balles, tremie: this.etat.tremie - nouvelles });
-    if (balles >= this.etape.balles) return this.#suivante();
-    if (this.etat.tremie <= 0) return this.#recharger();
-    const effet = effetPour(this.etape, balles);
+    if (nouvelles) {
+      this.#maj({ balles, tremie: this.etat.tremie - nouvelles });
+      if (balles >= this.etape.balles) return this.#suivante();
+      if (this.etat.tremie <= 0) return this.#recharger();
+    }
+    if (this.zone) this.#ticParcours();
+    if (!this.active) return;
+    const effet = this.#effet();
     if (effet !== this.machine.reglages.effet) this.machine.regler({ effet });
+  }
+
+  #ticParcours() {
+    const m = this.machine;
+    if (m.etat.marche !== 'marche' || m.visee != null) return; // démarrage ou trajet en cours
+    if (!this.orientee) {
+      m.regler({ effet: this.#effet() }, false); // part avec l'orientation : les roues ont le temps du trajet
+      if (!m.viser(this.zone.zone)) return this.suspendre(SANS_DIRECTION);
+      this.orientee = true;
+    } else if (!this.enPlace) {
+      this.enPlace = true;
+      this.debutZone = this.etat.balles; // les balles parties pendant le trajet ne comptent pas pour la zone
+      this.#maj({});
+    } else if (this.etape.parcours.length > 1 && this.etat.balles - this.debutZone >= this.zone.balles) {
+      this.iZone = (this.iZone + 1) % this.etape.parcours.length;
+      this.orientee = this.enPlace = false;
+      this.#maj({});
+      this.#ticParcours();
+    }
   }
 
   #suivante() {
     const { pause } = this.etape;
     if (this.etat.index + 1 >= this.etapes.length) return this.#finir('Séance terminée');
     this.ecoule = 0;
+    this.iZone = 0;
     this.#maj({ index: this.etat.index + 1, balles: 0 });
     if (this.etat.tremie <= 0) this.#recharger();
     else this.#preparer(pause);

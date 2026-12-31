@@ -37,6 +37,8 @@
   <button data-vue="seances">Séances</button>
 </nav>
 
+<p id="avis" role="status" hidden></p>
+
 <main id="exercices" hidden></main>
 <main id="seances" hidden></main>
 
@@ -49,6 +51,7 @@
     <progress id="sc-barre" max="1" value="0" aria-label="Avancement du bloc"></progress>
   </section>
   <p id="sc-message" role="status"></p>
+  <p id="sc-zone"></p>
   <p id="sc-suite" class="note"></p>
   <p id="sc-tremie" class="note"></p>
   <button id="sc-quitter">Terminer la séance</button>
@@ -80,12 +83,14 @@
   </section>
 
   <section id="direction" class="panneau">
-    <h2>Direction (essai)</h2>
+    <h2>Direction</h2>
     <div id="axe" aria-hidden="true"><span></span></div>
     <p id="dir-etat" class="note"></p>
     <p id="dir-aide"></p>
     <div class="deux"><button id="butee-gauche">Elle est à gauche</button><button id="butee-droite">Elle est à droite</button></div>
     <div class="trois" role="group" aria-label="Orienter la machine"><button data-viser="0">Gauche</button><button data-viser="0.5">Centre</button><button data-viser="1">Droite</button></div>
+    <label id="dir-pause">Pause en butée
+      <select><option value="aucune">Aucune</option><option value="gauche">Du côté gauche</option><option value="droite">Du côté droit</option></select></label>
     <button id="dir-refaire" class="discret">Refaire le calibrage</button>
   </section>
 
@@ -93,6 +98,9 @@
     <h2>Enregistrer comme exercice</h2>
     <label>Nom <input name="nom" maxlength="40" required autocomplete="off"></label>
     <label class="case"><input type="checkbox" name="hauteur"> Mémoriser aussi la hauteur</label>
+    <label>Direction
+      <select name="mode"><option value="libre">Fixe ou oscillation, comme maintenant</option><option value="parcours">Parcours de zones</option></select></label>
+    <div id="parcours" class="liste" hidden></div>
     <label>Alterner les effets
       <select name="alternance"><option value="0">Non</option><option value="1">À chaque balle</option><option value="3">Toutes les 3 balles</option><option value="5">Toutes les 5 balles</option><option value="10">Toutes les 10 balles</option></select></label>
     <label>Effets alternés <select name="cycle"></select></label>

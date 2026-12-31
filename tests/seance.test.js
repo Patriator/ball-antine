@@ -114,3 +114,60 @@ test('un carnet abîmé reste utilisable', () => {
   assert.equal(c.seances[0].blocs.length, 1);
   assert.deepEqual(lireCarnet('{"exercices":[],"seances":[]}'), { exercices: [], seances: [] });
 });
+
+const calibrer = (sim, m, x = 0) => {
+  sim.axe.durees = { droite: 60, gauche: 60, pause: 'aucune' };
+  sim.axe.x = x;
+  m.balayage.durees = { droite: 60, gauche: 60, pause: 'aucune' };
+  m.signalerButee('gauche');
+};
+
+test('parcours : zones atteintes, effet lié, balles du trajet non comptées', async (t) => {
+  const passages = [];
+  const { sim, m, s } = await monter(t, [etape({ balles: 40, effet: 20, intervalle: 5, parcours: [{ zone: 0, balles: 2, effet: 1 }, { zone: 1, balles: 2, effet: 0 }] })], { delai: 8 });
+  calibrer(sim, m);
+  let vu = null;
+  await jusqua(() => {
+    const z = s.zone;
+    if (s.etat.phase === 'jeu' && z?.enPlace && vu !== s.iZone) {
+      vu = s.iZone;
+      sim.axe.avancer(Date.now());
+      passages.push([z.zone, sim.axe.x, m.reglages.effet, m.reglages.oscillation]);
+    }
+    return passages.length >= 4;
+  }, 'quatre zones', 4000);
+  for (const [zone, x, effet, oscillation] of passages) {
+    assert.ok(Math.abs(zone - x) < 0.45, `zone ${zone}, réelle ${x}`); // trajet très court : précision des minuteries
+    assert.equal(effet, zone === 0 ? 20 : 0);
+    assert.equal(oscillation, false);
+  }
+  s.suspendre();
+  await jusqua(() => !sim.machine.marche, 'arrêt');
+});
+
+test('parcours sans direction connue : la machine ne démarre pas', async (t) => {
+  const { sim, s } = await monter(t, [etape({ parcours: [{ zone: 1, balles: 3, effet: null }] })]);
+  await phase(s, 'suspendue');
+  assert.match(s.etat.message, /Direction inconnue/);
+  await attendre(100);
+  assert.equal(sim.machine.marche, false);
+});
+
+test('STOP pendant un trajet : arrêt sans oscillation résiduelle', async (t) => {
+  const { sim, m, s } = await monter(t, [etape({ balles: 40, parcours: [{ zone: 1, balles: 3, effet: null }] })], { delai: 8 });
+  calibrer(sim, m);
+  m.balayage.durees = { droite: 2000, gauche: 2000, pause: 'aucune' };
+  await jusqua(() => sim.machine.marche && sim.machine.oscillation, 'trajet');
+  s.suspendre();
+  await jusqua(() => !sim.machine.marche, 'arrêt');
+  await attendre(100);
+  assert.equal(sim.machine.marche, false);
+  assert.equal(m.visee ?? null, null);
+  assert.equal(m.reglages.oscillation, false);
+});
+
+test('carnet : parcours vérifié, anciens exercices sans parcours', () => {
+  assert.deepEqual(exercice({}).parcours, []);
+  assert.deepEqual(exercice({ parcours: [{ zone: 0.3, balles: 999, effet: 7 }, { zone: 1, balles: 2, effet: -1 }] }).parcours,
+    [{ zone: 0.5, balles: 50, effet: null }, { zone: 1, balles: 2, effet: -1 }]);
+});

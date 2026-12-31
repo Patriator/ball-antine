@@ -7,7 +7,7 @@ const MODELE = Uint8Array.of(0x7e, 0x3a, 0x0a, 0x01, 0x02, 0xc5, 0x0d, 0x0a);
 export class Simulateur {
   machine = { marche: false, haut: 0, bas: 0, intervalle: 0, oscillation: false, elevation: 12 };
   // Position réelle de la fausse machine, inconnue de l'application.
-  axe = Object.assign(new Balayage({ droite: 4000, gauche: 4200 }), { x: 0.3 });
+  axe = Object.assign(new Balayage({ droite: 4100, gauche: 3400, pause: 'droite' }), { x: 0.3 });
   recues = [];
   connecte = false;
   horsPortee = false;

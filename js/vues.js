@@ -1,16 +1,19 @@
 // Écrans « Exercices » et « Séances ». Jamais de fenêtre bloquante : STOP doit rester accessible.
-import { CYCLES, LIMITES as L } from './limites.js';
-import { bloc, seance as nouvelleSeance } from './carnet.js';
+import { CYCLES, LIMITES as L, ZONES, ZONES_MAX, nomZone } from './limites.js';
+import { bloc, etapeZone, seance as nouvelleSeance } from './carnet.js';
 
 export const nomEffet = (e) => (e === 0 ? 'À plat' : `${e > 0 ? 'Lifté' : 'Coupé'} ${Math.abs(e)}`);
 
 export function resume(e) {
   return [
     `Vitesse ${e.vitesse} %`, nomEffet(e.effet).toLowerCase(), `intervalle ${e.intervalle} s`,
-    e.oscillation && 'oscillation', e.elevation !== null && `hauteur ${e.elevation}`,
+    e.oscillation && !e.parcours.length && 'oscillation', e.elevation !== null && `hauteur ${e.elevation}`,
     e.alternance > 0 && `${CYCLES[e.cycle]} ${e.alternance === 1 ? 'à chaque balle' : `toutes les ${e.alternance} balles`}`,
+    e.parcours.length > 0 && `parcours : ${e.parcours.map((z) => `${z.balles} ${z.zone === 0.5 ? 'au centre' : `à ${nomZone(z.zone)}`}${z.effet === null ? '' : ` (${EFFETS_ZONE[z.effet]})`}`).join(' puis ')}`,
   ].filter(Boolean).join(', ');
 }
+
+const EFFETS_ZONE = { 1: 'lifté', 0: 'à plat', '-1': 'coupé' };
 
 function el(balise, props = {}, ...enfants) {
   const n = Object.assign(document.createElement(balise), props);
@@ -18,6 +21,23 @@ function el(balise, props = {}, ...enfants) {
   return n;
 }
 const bouton = (texte, onclick, className = '') => el('button', { type: 'button', textContent: texte, onclick, className });
+
+/** Éditeur de parcours : modifie le tableau `etapes` sur place. */
+export function editeurParcours(racine, etapes, surChangement) {
+  const redessiner = () => { editeurParcours(racine, etapes, surChangement); surChangement(); };
+  const options = (choix, valeur) => choix.map(([v, t]) => el('option', { value: String(v), textContent: t, selected: String(v) === String(valeur) }));
+  const lignes = etapes.map((z, i) => {
+    const zone = el('select', { onchange: () => { z.zone = Number(zone.value); surChangement(); } }, ...options(ZONES.map(([v, t]) => [v, t[0].toUpperCase() + t.slice(1)]), z.zone));
+    const effet = el('select', { onchange: () => { z.effet = effet.value === '' ? null : Number(effet.value); } }, ...options([['', 'Idem'], [1, 'Lifté'], [0, 'À plat'], [-1, 'Coupé']], z.effet ?? ''));
+    const retirer = bouton('✕', () => { etapes.splice(i, 1); redessiner(); }, 'danger');
+    retirer.ariaLabel = `Retirer l’étape ${i + 1}`;
+    retirer.disabled = etapes.length === 1;
+    return el('div', { className: 'etape' }, el('label', {}, 'Zone', zone), nombre('Balles', z, 'balles', ...L.ballesZone), el('label', {}, 'Effet', effet), retirer);
+  });
+  const ajouter = bouton('Ajouter une zone', () => { etapes.push(etapeZone({ zone: etapes.at(-1)?.zone === 0 ? 1 : 0 })); redessiner(); });
+  ajouter.disabled = etapes.length >= ZONES_MAX;
+  racine.replaceChildren(...lignes, ajouter, el('p', { className: 'note', id: 'parcours-duree' }));
+}
 
 function boutonSupprimer(action) {
   const b = bouton('Supprimer', () => {
