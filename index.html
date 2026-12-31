@@ -2,7 +2,7 @@
 <html lang="fr">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <meta name="theme-color" content="#eef2ee">
 <title>ball-antine</title>
 <link rel="manifest" href="manifest.webmanifest">
@@ -31,6 +31,29 @@
   <p id="erreur" class="note" role="alert"></p>
 </main>
 
+<nav id="onglets" hidden>
+  <button data-vue="pilotage">Réglages</button>
+  <button data-vue="exercices">Exercices</button>
+  <button data-vue="seances">Séances</button>
+</nav>
+
+<main id="exercices" hidden></main>
+<main id="seances" hidden></main>
+
+<main id="encours" hidden>
+  <section class="tableau">
+    <p id="sc-bloc"></p>
+    <h2 id="sc-nom"></h2>
+    <p id="sc-compte"></p>
+    <p id="sc-detail"></p>
+    <progress id="sc-barre" max="1" value="0" aria-label="Avancement du bloc"></progress>
+  </section>
+  <p id="sc-message" role="status"></p>
+  <p id="sc-suite" class="note"></p>
+  <p id="sc-tremie" class="note"></p>
+  <button id="sc-quitter">Terminer la séance</button>
+</main>
+
 <main id="pilotage" hidden>
   <section class="tir" aria-label="Rotation des roues">
     <div class="roue" id="roue-haut"><svg viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="45"/><path d="M50 9v18M50 73v18M9 50h18M73 50h18"/></svg><p>Haute <output id="haut"></output></p></div>
@@ -49,19 +72,29 @@
 
     <div class="ligne"><label for="oscillation">Oscillation gauche-droite</label><input id="oscillation" type="checkbox" role="switch"></div>
 
-    <div class="ligne"><div><span>Élévation</span> <output id="elevation"></output><button id="repere" class="discret">Elle est au plus bas</button></div>
+    <div class="ligne"><div><span>Élévation</span> <output id="elevation"></output><button id="repere" class="discret">Elle est au plus bas</button><button id="reperer" class="discret">Descendre pour repérer</button></div>
       <div class="paire"><button id="descendre" aria-label="Baisser d’un cran">▼</button><button id="monter" aria-label="Monter d’un cran">▲</button></div></div>
 
     <div class="ligne"><label for="delai">Délai avant le départ</label>
       <select id="delai"><option value="0">Aucun</option><option value="5">5 s</option><option value="10">10 s</option><option value="20">20 s</option></select></div>
   </section>
 
-  <section id="simulateur" hidden>
-    <h2>Machine simulée</h2>
-    <p id="sim-etat"></p>
-    <button id="sim-couper">Couper la liaison 5 s</button>
-  </section>
+  <form id="enregistrer" class="panneau">
+    <h2>Enregistrer comme exercice</h2>
+    <label>Nom <input name="nom" maxlength="40" required autocomplete="off"></label>
+    <label class="case"><input type="checkbox" name="hauteur"> Mémoriser aussi la hauteur</label>
+    <label>Alterner lifté, à plat, coupé
+      <select name="alternance"><option value="0">Non</option><option value="1">À chaque balle</option><option value="3">Toutes les 3 balles</option><option value="5">Toutes les 5 balles</option><option value="10">Toutes les 10 balles</option></select></label>
+    <button>Enregistrer</button>
+    <p id="enregistre" class="note" role="status"></p>
+  </form>
 </main>
+
+<section id="simulateur" hidden>
+  <h2>Machine simulée</h2>
+  <p id="sim-etat"></p>
+  <button id="sim-couper">Couper la liaison 5 s</button>
+</section>
 
 <footer id="commandes" hidden>
   <button id="demarrer" class="principal">Démarrer</button>

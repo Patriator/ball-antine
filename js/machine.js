@@ -4,6 +4,7 @@ import * as P from './protocole.js';
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 const DEFAUTS = {
   delaiEcriture: 4000, delaiModele: 3000, pauseArret: 200, entretien: 30000, seconde: 1000,
+  delaiCran: 600, // rythme des appuis manuels constatés : au-delà, des crans pourraient se perdre
   reconnexions: [300, 1000, 2000, 3000, 3000, 5000, 5000, 5000, 10000, 10000],
 };
 
@@ -123,7 +124,16 @@ export class Machine {
 
   elever(sens) {
     if (this.etat.liaison !== 'connectee' || this.etat.arretEnAttente || this.elevations.length >= 5) return;
+    this.cible = null;
     this.elevations.push(Math.sign(sens));
+    this.#pomper();
+  }
+
+  /** Va au cran voulu, un ordre à la fois. Position inconnue : descend d'abord jusqu'au repère. */
+  allerElevation(cible) {
+    if (this.etat.liaison !== 'connectee' || this.etat.arretEnAttente) return;
+    this.elevations = [];
+    this.cible = Math.min(P.ELEVATION_MAX, Math.max(0, cible));
     this.#pomper();
   }
 
@@ -140,6 +150,7 @@ export class Machine {
 
   #oublier() {
     this.elevations = [];
+    this.cible = null;
     this.demarrageDemande = false;
     this.reglageDemande = false;
   }
@@ -148,9 +159,25 @@ export class Machine {
     if (this.etat.arretEnAttente) return this.#faireArret;
     if (this.demarrageDemande) return this.#faireDemarrage;
     if (this.reglageDemande && this.etat.marche === 'marche') return this.#faireReglage;
-    if (this.elevations.length) return this.#faireElevation;
+    if (this.#sensElevation() && this.#cranPossible()) return this.#faireElevation;
     if (this.entretienDemande) return this.#faireEntretien;
     return null;
+  }
+
+  #sensElevation() {
+    if (this.elevations.length) return this.elevations[0];
+    if (this.cible == null) return 0;
+    const { elevation } = this.etat;
+    return elevation === null ? -1 : Math.sign(this.cible - elevation);
+  }
+
+  // L'attente entre deux crans ne bloque pas la file : STOP passe immédiatement.
+  #cranPossible() {
+    const reste = (this.prochainCran ?? 0) - Date.now();
+    if (reste <= 0) return true;
+    clearTimeout(this.reveil);
+    this.reveil = setTimeout(() => this.#pomper(), reste);
+    return false;
   }
 
   async #pomper() {
@@ -189,7 +216,9 @@ export class Machine {
   }
 
   async #faireElevation() {
-    const sens = this.elevations.shift();
+    const sens = this.#sensElevation();
+    this.elevations.shift();
+    this.prochainCran = Date.now() + this.o.delaiCran;
     await this.#ecrire(sens > 0 ? P.monter() : P.descendre());
     this.#situer(this.plage.map((n) => n + sens));
   }

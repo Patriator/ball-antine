@@ -2,19 +2,32 @@ import * as P from './protocole.js';
 import { Machine, REGLAGES_INITIAUX } from './machine.js';
 import { TransportBluetooth, bluetoothDisponible } from './bluetooth.js';
 import { Simulateur } from './simulateur.js';
+import { Seance } from './seance.js';
+import { exercice, lireCarnet, derouler } from './carnet.js';
+import { nomEffet, resume, vueExercices, vueSeances } from './vues.js';
 
 const $ = (id) => document.getElementById(id);
 const CLE = 'ball-antine.reglages';
+const CLE_CARNET = 'ball-antine.carnet';
+const CLE_OPTIONS = 'ball-antine.options';
 const PLAGES = {
   vitesse: [P.ROUE_MIN, P.ROUE_MAX],
   effet: [-P.EFFET_MAX, P.EFFET_MAX],
   intervalle: [P.INTERVALLE_MIN, P.INTERVALLE_MAX],
 };
-const nomEffet = (e) => (e === 0 ? 'À plat' : `${e > 0 ? 'Lifté' : 'Coupé'} ${Math.abs(e)}`);
 const TEXTES = { vitesse: (v) => `${v} %`, effet: nomEffet, intervalle: (v) => `${v} s` };
 
 let machine = null;
 let verrou = null;
+let seance = null;
+let vue = 'pilotage';
+const carnet = lireCarnet(localStorage.getItem(CLE_CARNET));
+const options = { capacite: 50, voix: true };
+try {
+  const lues = JSON.parse(localStorage.getItem(CLE_OPTIONS)) ?? {};
+  if ([25, 50, 100].includes(lues.capacite)) options.capacite = lues.capacite;
+  options.voix = lues.voix !== false;
+} catch { /* options illisibles : valeurs initiales */ }
 
 function chargerReglages() {
   const r = { ...REGLAGES_INITIAUX };
@@ -44,7 +57,14 @@ function afficher(m) {
   const active = etat.marche === 'marche' || etat.marche === 'demarrage';
 
   $('accueil').hidden = ouverte;
-  $('pilotage').hidden = $('commandes').hidden = $('deconnecter').hidden = !ouverte;
+  $('commandes').hidden = !ouverte;
+  $('deconnecter').hidden = $('onglets').hidden = !ouverte || seance !== null;
+  $('encours').hidden = !ouverte || seance === null;
+  for (const b of document.querySelectorAll('#onglets button')) {
+    const choisi = b.dataset.vue === vue;
+    $(b.dataset.vue).hidden = !ouverte || seance !== null || !choisi;
+    b.toggleAttribute('aria-current', choisi);
+  }
   $('connecter').disabled = $('simuler').disabled = etat.liaison === 'connexion';
   $('statut').textContent = statut(etat);
   $('statut').classList.toggle('marche', connectee && active);
@@ -72,12 +92,87 @@ function afficher(m) {
   $('oscillation').checked = reglages.oscillation;
   const n = etat.elevation;
   $('elevation').textContent = n === null ? 'non repérée' : `${n} / ${P.ELEVATION_MAX}`;
-  $('repere').hidden = n === 0;
+  $('repere').hidden = $('reperer').hidden = n !== null;
+  $('reperer').disabled = !connectee;
+  $('enregistrer').elements.hauteur.disabled = n === null;
   $('monter').disabled = $('descendre').disabled = !connectee;
-  $('demarrer').disabled = !connectee || active || etat.compte !== null || etat.arretEnAttente;
+  const enPause = seance && !seance.active;
+  $('demarrer').textContent = !seance ? 'Démarrer' : { recharge: 'Recharge faite', suspendue: 'Reprendre' }[seance.etat.phase] ?? 'En cours';
+  $('demarrer').disabled = !connectee || active || etat.compte !== null || etat.arretEnAttente || (seance !== null && !enPause);
+  $('demarrer').hidden = !seance && vue !== 'pilotage'; // ailleurs, il lancerait les réglages manuels
+  if (seance) afficherSeance();
 
   if (ouverte) garderEcranAllume();
   else verrou?.release().catch(() => {});
+}
+
+function afficherSeance() {
+  const { phase, index, balles, tremie, reste, message } = seance.etat;
+  const e = seance.etape;
+  const suivante = seance.etapes[index + 1];
+  $('sc-bloc').textContent = `Bloc ${index + 1} sur ${seance.etapes.length}${e.series > 1 ? `, série ${e.serie} sur ${e.series}` : ''}`;
+  $('sc-nom').textContent = e.nom;
+  $('sc-compte').textContent = phase === 'preparation' ? `${reste} s` : `≈ ${balles} / ${e.balles}`;
+  $('sc-detail').textContent = resume({ ...e, effet: phase === 'jeu' ? machine.reglages.effet : e.effet });
+  $('sc-barre').value = balles / e.balles;
+  $('sc-message').textContent = message;
+  $('sc-suite').textContent = suivante ? `Ensuite : ${suivante.nom}${suivante.series > 1 ? ` (série ${suivante.serie})` : ''}` : 'Dernier bloc';
+  $('sc-tremie').textContent = `Trémie : environ ${Math.max(0, tremie)} balles`;
+}
+
+function annoncer(phrase) {
+  if (!options.voix || !globalThis.speechSynthesis) return;
+  speechSynthesis.cancel();
+  const v = new SpeechSynthesisUtterance(phrase);
+  v.lang = 'fr-FR';
+  speechSynthesis.speak(v);
+}
+
+function lancerSeance(etapes) {
+  if (!etapes.length || seance || machine.etat.liaison !== 'connectee' || machine.etat.arretEnAttente) return;
+  seance = new Seance(machine, etapes, {
+    capacite: options.capacite,
+    annoncer,
+    surChangement: (s) => {
+      if (s.etat.phase === 'finie') seance = null;
+      afficher(machine);
+    },
+  });
+  seance.lancer();
+  scrollTo(0, 0);
+}
+
+function arretUrgence() {
+  if (seance?.active) seance.suspendre('Séance en pause.');
+  else machine.arreter();
+}
+
+function sauver() {
+  localStorage.setItem(CLE_CARNET, JSON.stringify(carnet));
+  localStorage.setItem(CLE_OPTIONS, JSON.stringify(options));
+  dessiner();
+}
+
+function dessiner() {
+  vueExercices($('exercices'), carnet, {
+    sauver,
+    lancer: (e) => lancerSeance(derouler({ vitesseMax: 100, intervalleMin: 2, blocs: [{ exercice: e.id, balles: options.capacite, series: 1, pause: 5, plusVitesse: 0, moinsIntervalle: 0 }] }, carnet.exercices)),
+    charger: (e) => {
+      const { vitesse, effet, intervalle, oscillation } = e;
+      regler({ vitesse, effet, intervalle, oscillation });
+      if (e.elevation !== null) machine.allerElevation(e.elevation);
+      $('enregistrer').elements.nom.value = e.nom;
+      $('enregistrer').elements.alternance.value = e.alternance;
+      montrer('pilotage');
+    },
+  });
+  vueSeances($('seances'), carnet, options, { sauver, lancer: (s) => lancerSeance(derouler(s, carnet.exercices)) });
+}
+
+function montrer(nom) {
+  vue = nom;
+  afficher(machine);
+  scrollTo(0, 0);
 }
 
 async function garderEcranAllume() {
@@ -93,7 +188,10 @@ async function garderEcranAllume() {
 
 async function ouvrir(transport) {
   $('erreur').textContent = '';
-  machine = new Machine(transport, chargerReglages(), afficher);
+  machine = new Machine(transport, chargerReglages(), (m) => {
+    seance?.observer();
+    afficher(m);
+  });
   try {
     await machine.connecter();
   } catch (e) {
@@ -124,9 +222,30 @@ $('oscillation').addEventListener('change', (e) => regler({ oscillation: e.targe
 $('monter').addEventListener('click', () => machine.elever(1));
 $('descendre').addEventListener('click', () => machine.elever(-1));
 $('repere').addEventListener('click', () => machine.poserMinimum());
-$('demarrer').addEventListener('click', () => machine.demarrer(Number($('delai').value)));
-$('stop').addEventListener('pointerdown', () => machine.arreter());
-$('stop').addEventListener('click', (e) => { if (e.detail === 0) machine.arreter(); }); // clavier
+$('reperer').addEventListener('click', () => machine.allerElevation(0));
+$('demarrer').addEventListener('click', () => (seance ? seance.reprendre() : machine.demarrer(Number($('delai').value))));
+$('stop').addEventListener('pointerdown', arretUrgence);
+$('stop').addEventListener('click', (e) => { if (e.detail === 0) arretUrgence(); }); // clavier
+$('sc-quitter').addEventListener('click', () => seance?.terminer());
+for (const b of document.querySelectorAll('#onglets button')) b.addEventListener('click', () => montrer(b.dataset.vue));
+
+$('enregistrer').addEventListener('submit', (ev) => {
+  ev.preventDefault();
+  const { nom, hauteur, alternance } = ev.target.elements;
+  const ancien = carnet.exercices.find((e) => e.nom === nom.value.trim());
+  const e = exercice({
+    ...machine.reglages,
+    vitesse: P.roues(machine.reglages.vitesse, machine.reglages.effet).vitesse,
+    id: ancien?.id,
+    nom: nom.value,
+    elevation: hauteur.checked && !hauteur.disabled ? machine.etat.elevation : null,
+    alternance: Number(alternance.value),
+  });
+  if (ancien) carnet.exercices[carnet.exercices.indexOf(ancien)] = e;
+  else carnet.exercices.push(e);
+  sauver();
+  $('enregistre').textContent = `« ${e.nom} » ${ancien ? 'mis à jour' : 'enregistré'}.`;
+});
 $('deconnecter').addEventListener('click', () => machine.deconnecter());
 
 $('connecter').addEventListener('click', () => {
@@ -157,11 +276,15 @@ if (!bluetoothDisponible()) {
 
 document.addEventListener('visibilitychange', () => {
   if (!machine) return;
-  if (document.visibilityState === 'hidden') machine.annulerCompte(); // pas de départ hors de vue
+  if (document.visibilityState === 'hidden') {
+    machine.annulerCompte(); // pas de départ hors de vue
+    seance?.suspendre('Séance en pause : l’application est passée en arrière-plan.');
+  }
   else afficher(machine);
 });
 addEventListener('beforeunload', (e) => {
-  if (machine && ['marche', 'demarrage'].includes(machine.etat.marche)) e.preventDefault();
+  if (seance || (machine && ['marche', 'demarrage'].includes(machine.etat.marche))) e.preventDefault();
 });
 
 navigator.serviceWorker?.register('sw.js').catch(() => {});
+dessiner();

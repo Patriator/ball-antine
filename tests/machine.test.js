@@ -5,7 +5,7 @@ import { Simulateur } from '../js/simulateur.js';
 import { decoder } from '../js/protocole.js';
 
 const attendre = (ms) => new Promise((r) => setTimeout(r, ms));
-const OPTIONS = { delaiEcriture: 60, delaiModele: 60, pauseArret: 5, entretien: 1e6, seconde: 15, reconnexions: Array(10).fill(15) };
+const OPTIONS = { delaiEcriture: 60, delaiModele: 60, pauseArret: 5, delaiCran: 0, entretien: 1e6, seconde: 15, reconnexions: Array(10).fill(15) };
 
 async function monter(t, options = {}) {
   const sim = new Simulateur(3);
@@ -164,4 +164,27 @@ test('25 crans vers le bas suffisent à repérer le minimum', async (t) => {
   await attendre(40);
   assert.equal(m.etat.elevation, 0);
   assert.equal(sim.machine.elevation, 0);
+});
+
+test('aller à une hauteur : repérage en bas puis montée, sans démarrer', async (t) => {
+  const { sim, m } = await monter(t);
+  m.allerElevation(4);
+  await attendre(600);
+  assert.equal(sim.machine.elevation, 4);
+  assert.equal(m.etat.elevation, 4);
+  assert.equal(sim.machine.marche, false);
+});
+
+test('STOP interrompt aussitôt un déplacement en hauteur', async (t) => {
+  const { sim, m } = await monter(t, { delaiCran: 40 });
+  m.allerElevation(0);
+  await attendre(60);
+  const avant = sim.recues.length;
+  m.arreter();
+  await attendre(200);
+  assert.equal(m.etat.marche, 'arret');
+  const apres = sim.recues.slice(avant).map(decoder);
+  // Au plus un cran déjà en cours d'envoi, puis uniquement des arrêts.
+  assert.ok(apres.slice(1).every((o) => o.commande === 7 && o.donnees[4] === 0));
+  assert.ok(apres.length <= 3);
 });
