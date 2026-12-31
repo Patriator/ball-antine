@@ -35,12 +35,14 @@
   <button data-vue="pilotage">Réglages</button>
   <button data-vue="exercices">Exercices</button>
   <button data-vue="seances">Séances</button>
+  <button data-vue="mesures">Mesures</button>
 </nav>
 
 <p id="avis" role="status" hidden></p>
 
 <main id="exercices" hidden></main>
 <main id="seances" hidden></main>
+<main id="mesures" hidden></main>
 
 <main id="encours" hidden>
   <section class="tableau">
@@ -89,8 +91,6 @@
     <p id="dir-aide"></p>
     <div class="deux"><button id="butee-gauche">Elle est à gauche</button><button id="butee-droite">Elle est à droite</button></div>
     <div class="trois" role="group" aria-label="Orienter la machine"><button data-viser="0">Gauche</button><button data-viser="0.5">Centre</button><button data-viser="1">Droite</button></div>
-    <label id="dir-pause">Pause en butée
-      <select><option value="aucune">Aucune</option><option value="gauche">Du côté gauche</option><option value="droite">Du côté droit</option></select></label>
     <button id="dir-refaire" class="discret">Refaire le calibrage</button>
   </section>
 

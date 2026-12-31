@@ -116,9 +116,9 @@ test('un carnet abîmé reste utilisable', () => {
 });
 
 const calibrer = (sim, m, x = 0) => {
-  sim.axe.durees = { droite: 60, gauche: 60, pause: 'aucune' };
+  sim.axe.durees = { droite: 60, gauche: 60 };
   sim.axe.x = x;
-  m.balayage.durees = { droite: 60, gauche: 60, pause: 'aucune' };
+  m.balayage.durees = { droite: 60, gauche: 60 };
   m.signalerButee('gauche');
 };
 
@@ -156,7 +156,7 @@ test('parcours sans direction connue : la machine ne démarre pas', async (t) =>
 test('STOP pendant un trajet : arrêt sans oscillation résiduelle', async (t) => {
   const { sim, m, s } = await monter(t, [etape({ balles: 40, parcours: [{ zone: 1, balles: 3, effet: null }] })], { delai: 8 });
   calibrer(sim, m);
-  m.balayage.durees = { droite: 2000, gauche: 2000, pause: 'aucune' };
+  m.balayage.durees = { droite: 2000, gauche: 2000 };
   await jusqua(() => sim.machine.marche && sim.machine.oscillation, 'trajet');
   s.suspendre();
   await jusqua(() => !sim.machine.marche, 'arrêt');
@@ -170,4 +170,32 @@ test('carnet : parcours vérifié, anciens exercices sans parcours', () => {
   assert.deepEqual(exercice({}).parcours, []);
   assert.deepEqual(exercice({ parcours: [{ zone: 0.3, balles: 999, effet: 7 }, { zone: 1, balles: 2, effet: -1 }] }).parcours,
     [{ zone: 0.5, balles: 50, effet: null }, { zone: 1, balles: 2, effet: -1 }]);
+});
+
+test('cadence mesurée et première balle règlent le compteur, y compris à la reprise', async (t) => {
+  const appels = [];
+  const { s } = await monter(t, [etape({ balles: 50, intervalle: 2, vitesse: 60 })], {
+    seconde: 20, cadence: (i, v) => { appels.push([i, v]); return 10; }, premiereBalle: 2,
+  });
+  await phase(s, 'jeu');
+  await jusqua(() => s.etat.balles === 1, 'première balle', 150);
+  assert.deepEqual(appels, [[2, 60]]);
+  await attendre(60);
+  assert.equal(s.etat.balles, 1, 'la deuxième vient 200 ms après la première');
+  await jusqua(() => s.etat.balles === 2, 'deuxième balle', 250);
+  s.suspendre();
+  await jusqua(() => !s.machine.etat.arretEnAttente, 'arrêt');
+  s.reprendre();
+  await phase(s, 'jeu');
+  assert.equal(s.etat.balles, 2);
+  await jusqua(() => s.etat.balles === 3, 'première balle après reprise', 150);
+});
+
+test('attente des roues : la zone ne compte qu’après la stabilisation', async (t) => {
+  const { sim, m, s } = await monter(t, [etape({ balles: 40, parcours: [{ zone: 0, balles: 3, effet: 1 }] })], { delai: 8, stabilisation: 20 });
+  calibrer(sim, m);
+  await jusqua(() => s.arrivee, 'arrivée');
+  assert.equal(s.zone.enPlace, false);
+  await jusqua(() => s.zone.enPlace, 'zone prête');
+  assert.ok(Date.now() - s.arrivee >= 195);
 });

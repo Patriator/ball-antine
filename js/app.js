@@ -4,7 +4,9 @@ import { TransportBluetooth, bluetoothDisponible } from './bluetooth.js';
 import { Simulateur } from './simulateur.js';
 import { Seance } from './seance.js';
 import { CYCLES, nomZone } from './limites.js';
-import { plusLongTrajet } from './balayage.js';
+import { lireDurees, plusLongTrajet } from './balayage.js';
+import { ChronoBalles, borner, cadence, lireTerrain, positionZone } from './parametres.js';
+import { champParametre, nombreFr, vueMesures } from './vue-mesures.js';
 import { exercice, etapeZone, lireCarnet, derouler } from './carnet.js';
 import { editeurParcours, nomEffet, resume, vueExercices, vueSeances } from './vues.js';
 
@@ -13,12 +15,16 @@ const CLE = 'ball-antine.reglages';
 const CLE_BALAYAGE = 'ball-antine.balayage';
 const CLE_CARNET = 'ball-antine.carnet';
 const CLE_OPTIONS = 'ball-antine.options';
+const CLE_TERRAIN = 'ball-antine.terrain';
 const PLAGES = {
   vitesse: [P.ROUE_MIN, P.ROUE_MAX],
   effet: [-P.EFFET_MAX, P.EFFET_MAX],
   intervalle: [P.INTERVALLE_MIN, P.INTERVALLE_MAX],
 };
-const TEXTES = { vitesse: (v) => `${v} %`, effet: nomEffet, intervalle: (v) => `${v} s` };
+const TEXTES = {
+  vitesse: (v) => `${v} %`, effet: nomEffet,
+  intervalle: (v, r) => (terrain.cadences.length ? `${v} (≈ ${nombreFr(cadence(terrain.cadences, v, r.vitesse))} s)` : `${v}`),
+};
 
 let machine = null;
 let verrou = null;
@@ -27,10 +33,13 @@ let minuterieSim;
 let parcours = [etapeZone({ zone: 0 }), etapeZone({ zone: 1 })];
 let vue = 'pilotage';
 const carnet = lireCarnet(localStorage.getItem(CLE_CARNET));
-const options = { capacite: 50, voix: true };
+const terrain = lireTerrain(localStorage.getItem(CLE_TERRAIN));
+let chrono = null; // mesure de cadence en cours
+let mesure = ''; // réglage auquel elle correspond
+const options = { voix: true };
 try {
   const lues = JSON.parse(localStorage.getItem(CLE_OPTIONS)) ?? {};
-  if ([25, 50, 100].includes(lues.capacite)) options.capacite = lues.capacite;
+  if (localStorage.getItem(CLE_TERRAIN) === null) terrain.valeurs.capacite = borner('capacite', lues.capacite); // ancien emplacement
   options.voix = lues.voix !== false;
 } catch { /* options illisibles : valeurs initiales */ }
 
@@ -88,7 +97,7 @@ function afficher(m) {
   const effectifs = { ...reglages, vitesse: r.vitesse };
   for (const bloc of document.querySelectorAll('.reglage')) {
     const { cle } = bloc.dataset;
-    const texte = TEXTES[cle](effectifs[cle]);
+    const texte = TEXTES[cle](effectifs[cle], effectifs);
     bloc.querySelector('output').textContent = texte;
     const curseur = bloc.querySelector('input');
     curseur.value = effectifs[cle];
@@ -104,7 +113,8 @@ function afficher(m) {
   const enPause = seance && !seance.active;
   $('demarrer').textContent = !seance ? 'Démarrer' : { recharge: 'Recharge faite', suspendue: 'Reprendre' }[seance.etat.phase] ?? 'En cours';
   $('demarrer').disabled = !connectee || active || etat.compte !== null || etat.arretEnAttente || (seance !== null && !enPause);
-  $('demarrer').hidden = !seance && vue !== 'pilotage'; // ailleurs, il lancerait les réglages manuels
+  $('demarrer').hidden = !seance && !['pilotage', 'mesures'].includes(vue); // ailleurs, il lancerait les réglages manuels
+  suivreChrono(m, r.vitesse);
   if (seance) afficherSeance();
   else afficherDirection(m);
 
@@ -112,15 +122,59 @@ function afficher(m) {
   else verrou?.release().catch(() => {});
 }
 
-function lireDurees() {
-  try {
-    const { droite, gauche, pause } = JSON.parse(localStorage.getItem(CLE_BALAYAGE));
-    if ([droite, gauche].every((d) => Number.isFinite(d) && d > 500 && d < 60000)) {
-      return { droite, gauche, pause: ['gauche', 'droite'].includes(pause) ? pause : 'aucune' };
-    }
-  } catch { /* pas encore calibré */ }
-  return null;
+const position = (zone) => positionZone(terrain.valeurs, zone);
+
+function appliquerParametres() {
+  if (!machine) return;
+  machine.o.delaiCran = terrain.valeurs.delaiCran * 1000;
+  machine.balayage.tolerance = terrain.valeurs.tolerance / 100;
 }
+
+function sauverTerrain() {
+  localStorage.setItem(CLE_TERRAIN, JSON.stringify(terrain));
+  appliquerParametres();
+  if (machine) afficher(machine);
+}
+
+function poserDurees(durees) {
+  const texte = JSON.stringify(durees);
+  const valides = lireDurees(texte); // bornes appliquées
+  if (!valides) return;
+  machine.balayage.avancer(Date.now());
+  machine.balayage.durees = valides;
+  localStorage.setItem(CLE_BALAYAGE, JSON.stringify(valides));
+}
+
+// Une mesure de cadence ne vaut que pour un réglage, sans interruption.
+function suivreChrono(m, vitesse) {
+  const { intervalle } = m.reglages;
+  const enMarche = m.etat.marche === 'marche' && !seance;
+  const cle = enMarche ? `${intervalle}/${vitesse}` : '';
+  if (cle !== mesure) {
+    chrono = enMarche ? new ChronoBalles(mesure === '' ? Date.now() : null) : chrono; // après l'arrêt, le résultat reste lisible
+    mesure = cle;
+    if (enMarche) reglageMesure = { intervalle, vitesse };
+  }
+  if (vue === 'mesures') ctxMesures.rafraichir?.();
+}
+let reglageMesure = null;
+const champCapacite = champParametre(terrain, 'capacite', sauverTerrain);
+
+const ctxMesures = {
+  terrain,
+  sauver: sauverTerrain,
+  chrono: () => chrono,
+  refaireChrono: () => { chrono = mesure ? new ChronoBalles() : null; },
+  reglages: () => {
+    const { vitesse, effet, intervalle, oscillation } = machine.reglages;
+    const enMarche = mesure !== '';
+    return { vitesse: P.roues(vitesse, effet).vitesse, effet, intervalle, oscillation, enMarche };
+  },
+  reglageMesure: () => (chrono?.appuis.length ? reglageMesure : ctxMesures.reglages()),
+  durees: () => machine.balayage.durees,
+  poserDurees,
+  hauteur: () => machine.etat.elevation,
+};
 
 const secondes = (ms) => `${(ms / 1000).toFixed(1).replace('.', ',')} s`;
 
@@ -137,23 +191,23 @@ function afficherDirection(m) {
     : 'Pas encore calibrée';
   const n = b.mesures.length;
   $('dir-aide').textContent = b.pivote && !b.durees
-    ? `Touche le bon bouton à chaque butée : ${Math.min(n, 5)} passage${n > 1 ? 's' : ''} sur 5.`
+    ? `Touche le bon bouton dès qu’elle arrive en butée : ${Math.min(n, 5)} passage${n > 1 ? 's' : ''} sur 5.`
     : b.pivote && m.visee == null ? 'Tu peux continuer à toucher les butées pour affiner la mesure.'
       : b.pivote ? 'Orientation en cours…'
         : !b.durees ? 'Trémie vide, démarre avec l’oscillation, puis touche un bouton à chaque butée.'
           : b.x === null ? 'Position inconnue : démarre avec l’oscillation et touche un bouton quand elle arrive en butée.'
             : enMarche ? 'Choisis une direction et vérifie où elle s’arrête.' : 'Démarre la machine pour l’orienter.';
   for (const z of document.querySelectorAll('[data-viser]')) z.disabled = !enMarche || !b.durees || b.x === null;
-  $('dir-refaire').hidden = $('dir-pause').hidden = !b.durees;
-  if (b.durees) $('dir-pause').lastElementChild.value = b.durees.pause;
+  $('dir-refaire').hidden = !b.durees;
 }
 
 function dureeParcours() {
   const note = $('parcours-duree');
   if (!note) return;
   const durees = machine?.balayage.durees;
-  const max = durees ? plusLongTrajet(parcours, durees) : 0;
-  const trop = max > (machine?.reglages.intervalle ?? 5) * 1000;
+  const max = durees ? plusLongTrajet(parcours, durees, position) : 0;
+  const { intervalle, vitesse, effet } = machine?.reglages ?? REGLAGES_INITIAUX;
+  const trop = max > cadence(terrain.cadences, intervalle, P.roues(vitesse, effet).vitesse) * 1000;
   note.textContent = !durees ? 'Calibre la direction ci-dessus avant de lancer un parcours.'
     : `Trajet le plus long : ${secondes(max)}.${trop ? ' Des balles partiront pendant ce trajet ; elles ne comptent pas pour la zone.' : ''}`;
 }
@@ -168,7 +222,7 @@ function montrerParcours() {
 
 function signaler(cote) {
   machine.signalerButee(cote);
-  if (machine.balayage.durees) localStorage.setItem(CLE_BALAYAGE, JSON.stringify(machine.balayage.durees));
+  if (machine.balayage.durees) poserDurees(machine.balayage.durees);
 }
 
 function afficherSeance() {
@@ -208,7 +262,13 @@ function lancerSeance(etapes) {
   }
   $('avis').hidden = true;
   seance = new Seance(machine, etapes, {
-    capacite: options.capacite,
+    capacite: terrain.valeurs.capacite,
+    delai: terrain.valeurs.delaiSeance,
+    effetDefaut: terrain.valeurs.effetDefaut,
+    stabilisation: terrain.valeurs.stabilisation,
+    premiereBalle: terrain.valeurs.premiereBalle,
+    cadence: (intervalle, vitesse) => cadence(terrain.cadences, intervalle, vitesse),
+    position,
     annoncer,
     surChangement: (s) => {
       if (s.etat.phase === 'finie') seance = null;
@@ -233,7 +293,7 @@ function sauver() {
 function dessiner() {
   vueExercices($('exercices'), carnet, {
     sauver,
-    lancer: (e) => lancerSeance(derouler({ vitesseMax: 100, intervalleMin: 2, blocs: [{ exercice: e.id, balles: options.capacite, series: 1, pause: 5, plusVitesse: 0, moinsIntervalle: 0 }] }, carnet.exercices)),
+    lancer: (e) => lancerSeance(derouler({ vitesseMax: 100, intervalleMin: 2, blocs: [{ exercice: e.id, balles: terrain.valeurs.capacite, series: 1, pause: 5, plusVitesse: 0, moinsIntervalle: 0 }] }, carnet.exercices)),
     charger: (e) => {
       const { vitesse, effet, intervalle, oscillation } = e;
       regler({ vitesse, effet, intervalle, oscillation });
@@ -247,11 +307,17 @@ function dessiner() {
       montrer('pilotage');
     },
   });
-  vueSeances($('seances'), carnet, options, { sauver, lancer: (s) => lancerSeance(derouler(s, carnet.exercices)) });
+  vueSeances($('seances'), carnet, options, {
+    sauver,
+    lancer: (s) => lancerSeance(derouler(s, carnet.exercices)),
+    champCapacite,
+  });
 }
 
 function montrer(nom) {
   vue = nom;
+  if (nom === 'mesures') vueMesures($('mesures'), ctxMesures);
+  champCapacite.querySelector('input').value = terrain.valeurs.capacite; // modifiable aussi dans « Mesures »
   $('avis').hidden = true;
   afficher(machine);
   scrollTo(0, 0);
@@ -273,7 +339,8 @@ async function ouvrir(transport) {
   machine = new Machine(transport, chargerReglages(), (m) => {
     seance?.observer();
     afficher(m);
-  }, { durees: lireDurees() });
+  }, { durees: lireDurees(localStorage.getItem(CLE_BALAYAGE)) });
+  appliquerParametres();
   try {
     await machine.connecter();
   } catch (e) {
@@ -308,20 +375,13 @@ $('butee-gauche').addEventListener('pointerdown', () => signaler('gauche'));
 $('butee-droite').addEventListener('pointerdown', () => signaler('droite'));
 $('butee-gauche').addEventListener('click', (e) => { if (e.detail === 0) signaler('gauche'); });
 $('butee-droite').addEventListener('click', (e) => { if (e.detail === 0) signaler('droite'); });
-for (const z of document.querySelectorAll('[data-viser]')) z.addEventListener('click', () => machine.viser(Number(z.dataset.viser)));
+for (const z of document.querySelectorAll('[data-viser]')) z.addEventListener('click', () => machine.viser(position(Number(z.dataset.viser))));
 $('dir-refaire').addEventListener('click', () => {
   localStorage.removeItem(CLE_BALAYAGE);
   machine.balayage.durees = null;
   machine.balayage.mesures = [];
   machine.balayage.x = null;
   afficher(machine);
-});
-$('dir-pause').lastElementChild.addEventListener('change', (e) => {
-  machine.balayage.avancer(Date.now());
-  machine.balayage.durees.pause = e.target.value;
-  machine.balayage.attente = 0;
-  localStorage.setItem(CLE_BALAYAGE, JSON.stringify(machine.balayage.durees));
-  dureeParcours();
 });
 $('enregistrer').elements.mode.addEventListener('change', montrerParcours);
 // Le repère glisse pendant le balayage.
@@ -364,8 +424,9 @@ $('simuler').addEventListener('click', () => {
   const sim = new Simulateur();
   const montrer = () => {
     const s = sim.machine;
-    $('sim-etat').textContent = `${s.marche ? 'Tourne' : 'Arrêtée'} : haute ${s.haut}, basse ${s.bas}, intervalle ${s.intervalle} s, `
-      + `${s.oscillation ? 'oscille' : 'fixe'}, élévation ${s.elevation}, direction réelle ${Math.round((sim.axe.avancer(Date.now()), sim.axe.x) * 100)} %`;
+    const lancees = sim.compter(Date.now());
+    $('sim-etat').textContent = `${s.marche ? 'Tourne' : 'Arrêtée'} : haute ${s.haut}, basse ${s.bas}, intervalle ${s.intervalle}, `
+      + `${s.oscillation ? 'oscille' : 'fixe'}, élévation ${s.elevation}, direction réelle ${Math.round((sim.axe.avancer(Date.now()), sim.axe.x) * 100)} %, ${lancees} balle${lancees > 1 ? 's' : ''} depuis le départ (cadence fictive)`;
   };
   sim.surEtat = montrer;
   clearInterval(minuterieSim);

@@ -4,9 +4,9 @@ const ACTIVES = ['preparation', 'jeu'];
 const CYCLES = { 'lift-plat-coupe': [1, 0, -1], 'lift-plat': [1, 0], 'lift-coupe': [1, -1], 'plat-coupe': [0, -1] };
 
 /** Effet à la n-ième balle, selon le cycle de l'exercice. */
-export function effetPour(etape, balles) {
+export function effetPour(etape, balles, defaut = 20) {
   if (!etape.alternance) return etape.effet;
-  const force = Math.abs(etape.effet) || 20;
+  const force = Math.abs(etape.effet) || defaut;
   const cycle = CYCLES[etape.cycle];
   return force * cycle[Math.floor(balles / etape.alternance) % cycle.length] || 0;
 }
@@ -20,7 +20,13 @@ export class Seance {
   constructor(machine, etapes, options = {}) {
     this.machine = machine;
     this.etapes = etapes;
-    this.o = { capacite: 50, delai: 10, tic: 200, seconde: 1000, annoncer: () => {}, surChangement: () => {}, ...options };
+    this.o = {
+      capacite: 50, delai: 10, tic: 200, seconde: 1000, effetDefaut: 20, stabilisation: 0,
+      cadence: (intervalle) => intervalle, // secondes entre deux balles, selon (intervalle, vitesse)
+      premiereBalle: null, // secondes après le départ ; null : comme entre deux balles
+      position: (zone) => zone,
+      annoncer: () => {}, surChangement: () => {}, ...options,
+    };
   }
 
   get etape() { return this.etapes[this.etat.index]; }
@@ -32,8 +38,8 @@ export class Seance {
 
   #effet() {
     const { zone } = this;
-    if (zone === null || zone.effet === null) return effetPour(this.etape, this.etat.balles);
-    return zone.effet * (Math.abs(this.etape.effet) || 20) || 0;
+    if (zone === null || zone.effet === null) return effetPour(this.etape, this.etat.balles, this.o.effetDefaut);
+    return zone.effet * (Math.abs(this.etape.effet) || this.o.effetDefaut) || 0;
   }
 
   get active() { return ACTIVES.includes(this.etat.phase); }
@@ -46,7 +52,6 @@ export class Seance {
   lancer() {
     this.reglagesAvant = { ...this.machine.reglages };
     this.etat.tremie = this.o.capacite;
-    this.ecoule = 0;
     this.iZone = 0;
     this.minuterie = setInterval(() => this.#tic(), this.o.tic);
     this.#preparer(this.o.delai);
@@ -89,6 +94,10 @@ export class Seance {
     const { vitesse, intervalle, oscillation } = this.etape;
     m.regler({ vitesse, intervalle, oscillation: oscillation && !this.zone, effet: this.#effet() }, false);
     m.demarrer();
+    // Chaque départ relance l'attente de la première balle.
+    this.periode = this.o.cadence(intervalle, vitesse) * this.o.seconde;
+    const premiere = this.o.premiereBalle === null ? this.periode : this.o.premiereBalle * this.o.seconde;
+    this.ecoule = (this.etat.balles + 1) * this.periode - premiere;
     this.dernier = Date.now();
     this.#maj({ phase: 'jeu' });
   }
@@ -102,7 +111,7 @@ export class Seance {
     if (this.machine.etat.marche === 'marche') this.ecoule += maintenant - this.dernier;
     this.dernier = maintenant;
     // Estimation : la machine n'envoie aucun compteur de balles.
-    const balles = Math.min(this.etape.balles, Math.floor(this.ecoule / (this.etape.intervalle * this.o.seconde)));
+    const balles = Math.min(this.etape.balles, Math.max(this.etat.balles, Math.floor(this.ecoule / this.periode)));
     const nouvelles = balles - this.etat.balles;
     if (nouvelles) {
       this.#maj({ balles, tremie: this.etat.tremie - nouvelles });
@@ -120,9 +129,12 @@ export class Seance {
     if (m.etat.marche !== 'marche' || m.visee != null) return; // démarrage ou trajet en cours
     if (!this.orientee) {
       m.regler({ effet: this.#effet() }, false); // part avec l'orientation : les roues ont le temps du trajet
-      if (!m.viser(this.zone.zone)) return this.suspendre(SANS_DIRECTION);
+      if (!m.viser(this.o.position(this.zone.zone))) return this.suspendre(SANS_DIRECTION);
       this.orientee = true;
+      this.arrivee = null;
     } else if (!this.enPlace) {
+      this.arrivee ??= Date.now();
+      if (Date.now() - this.arrivee < this.o.stabilisation * this.o.seconde) return; // les roues changent encore de vitesse
       this.enPlace = true;
       this.debutZone = this.etat.balles; // les balles parties pendant le trajet ne comptent pas pour la zone
       this.#maj({});
@@ -137,7 +149,6 @@ export class Seance {
   #suivante() {
     const { pause } = this.etape;
     if (this.etat.index + 1 >= this.etapes.length) return this.#finir('Séance terminée');
-    this.ecoule = 0;
     this.iZone = 0;
     this.#maj({ index: this.etat.index + 1, balles: 0 });
     if (this.etat.tremie <= 0) this.#recharger();

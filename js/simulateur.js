@@ -7,7 +7,11 @@ const MODELE = Uint8Array.of(0x7e, 0x3a, 0x0a, 0x01, 0x02, 0xc5, 0x0d, 0x0a);
 export class Simulateur {
   machine = { marche: false, haut: 0, bas: 0, intervalle: 0, oscillation: false, elevation: 12 };
   // Position réelle de la fausse machine, inconnue de l'application.
-  axe = Object.assign(new Balayage({ droite: 4100, gauche: 3400, pause: 'droite' }), { x: 0.3 });
+  axe = Object.assign(new Balayage({ droite: 4100, gauche: 3400, pauseGauche: 700, pauseDroite: 0 }), { x: 0.3 });
+  // Cadence inventée, volontairement différente de l'intervalle affiché : sert à essayer les mesures.
+  cadence = ({ intervalle, haut, bas }) => 0.8 * intervalle + 1 - (haut + bas) / 200;
+  premiere = 2.5;
+  balles = 0;
   recues = [];
   connecte = false;
   horsPortee = false;
@@ -41,6 +45,26 @@ export class Simulateur {
     }
     this.axe.pivoter(this.machine.marche && this.machine.oscillation, Date.now());
     this.surEtat?.(this.machine);
+  }
+
+  /** Balles lancées depuis le départ, à appeler régulièrement. */
+  compter(t) {
+    const dt = (t - (this.vu ?? t)) / 1000;
+    this.vu = t;
+    if (!this.machine.marche) {
+      this.avance = null;
+      return this.balles;
+    }
+    if (this.avance === null || this.avance === undefined) {
+      this.balles = 0;
+      this.avance = 1 - this.premiere / this.cadence(this.machine);
+    }
+    this.avance += dt / this.cadence(this.machine);
+    while (this.avance >= 1) {
+      this.avance -= 1;
+      this.balles += 1;
+    }
+    return this.balles;
   }
 
   deconnecter() {

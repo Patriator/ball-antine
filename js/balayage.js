@@ -1,7 +1,6 @@
 // Direction de la machine, calculée au temps écoulé : elle n'envoie pas son angle.
 // x : 0 = butée gauche, 1 = butée droite. Constaté : figée, elle garde sa position
 // et repart ensuite dans le même sens.
-const TOLERANCE = 0.03;
 
 export class Balayage {
   x = null; // null : position inconnue
@@ -10,23 +9,26 @@ export class Balayage {
   depuis = null; // instant du dernier calcul, null si elle ne pivote pas
   mesures = [];
 
-  /** durees : { droite, gauche } en ms, de butée à butée ; pause : côté où elle marque un arrêt. */
+  tolerance = 0.03; // écart accepté sans bouger
+
+  /**
+   * durees, en ms : droite et gauche vont d'une arrivée en butée à l'arrivée suivante ;
+   * pauseGauche et pauseDroite sont l'arrêt marqué dans la butée avant de repartir.
+   */
   constructor(durees = null) {
-    this.durees = durees && { pause: 'aucune', ...durees };
+    this.durees = durees;
   }
 
   get pivote() { return this.depuis !== null; }
 
-  // Avec une pause d'un côté, on suppose le même temps de trajet dans les deux sens :
-  // la différence mesurée est la pause.
+  // La pause a lieu avant de repartir : elle est comprise dans la durée mesurée vers l'autre côté.
   #trajet(sens) {
-    const { droite, gauche, pause } = this.durees;
-    return pause === 'aucune' ? (sens > 0 ? droite : gauche) : Math.min(droite, gauche);
+    const { droite, gauche } = this.durees;
+    return Math.max(1, sens > 0 ? droite - this.#pause('gauche') : gauche - this.#pause('droite'));
   }
 
   #pause(cote) {
-    const { droite, gauche, pause } = this.durees;
-    return pause === cote ? Math.abs(droite - gauche) : 0;
+    return (cote === 'gauche' ? this.durees.pauseGauche : this.durees.pauseDroite) ?? 0;
   }
 
   /** Met la position à jour jusqu'à l'instant t. */
@@ -80,13 +82,9 @@ export class Balayage {
     const { droite, gauche } = this.trajets();
     if (droite.length >= 2 && gauche.length >= 2) {
       const moyenne = (l) => Math.round(l.reduce((a, b) => a + b, 0) / l.length);
-      this.durees = { pause: this.durees?.pause ?? 'aucune', droite: moyenne(droite), gauche: moyenne(gauche) };
+      this.durees = { ...this.durees, droite: moyenne(droite), gauche: moyenne(gauche) };
     }
-    // Si la pause est comptée dans le trajet qui PART de cette butée, l'appui a eu lieu à l'arrivée.
-    if (this.durees) {
-      const partPlusLong = cote === 'gauche' ? this.durees.droite > this.durees.gauche : this.durees.gauche > this.durees.droite;
-      if (partPlusLong) this.attente = this.#pause(cote);
-    }
+    if (this.durees) this.attente = this.#pause(cote); // l'appui se fait à l'arrivée
   }
 
   trajets() {
@@ -104,7 +102,7 @@ export class Balayage {
   /** Durée de pivotement pour atteindre x, en suivant le sens de marche. */
   trajetVers(cible) {
     if (this.x === null || !this.durees) return null;
-    if (Math.abs(this.x - cible) <= TOLERANCE) return 0;
+    if (Math.abs(this.x - cible) <= this.tolerance) return 0;
     const avance = (cible - this.x) * this.sens;
     if (avance > 0) return this.attente + avance * this.#trajet(this.sens);
     const butee = this.sens > 0 ? 1 : 0;
@@ -116,16 +114,30 @@ export class Balayage {
 }
 
 /** Plus long déplacement entre deux zones d'un parcours, une fois lancé. */
-export function plusLongTrajet(parcours, durees) {
+export function plusLongTrajet(parcours, durees, position = (zone) => zone) {
   const b = new Balayage(durees);
   b.signaler('gauche', 0);
   let t = 0;
   let max = 0;
   for (let i = 0; i < parcours.length * 3; i++) {
-    const d = b.trajetVers(parcours[i % parcours.length].zone);
+    const d = b.trajetVers(position(parcours[i % parcours.length].zone));
     if (i >= parcours.length) max = Math.max(max, d);
     b.pivoter(true, t);
     b.pivoter(false, t += d);
   }
   return max;
+}
+
+/** Durées enregistrées, y compris à l'ancien format où « pause » nommait un seul côté. */
+export function lireDurees(texte) {
+  let d = null;
+  try { d = JSON.parse(texte); } catch { /* illisible : pas de calibrage */ }
+  if (!d || ![d.droite, d.gauche].every((v) => Number.isFinite(v) && v > 500 && v < 60000)) return null;
+  if (d.pause === 'gauche' || d.pause === 'droite') {
+    const [court, long] = [d.droite, d.gauche].toSorted((a, b) => a - b);
+    return d.pause === 'gauche' ? { droite: long, gauche: court, pauseGauche: long - court, pauseDroite: 0 }
+      : { droite: court, gauche: long, pauseGauche: 0, pauseDroite: long - court };
+  }
+  const pause = (v, max) => (Number.isFinite(v) ? Math.min(max * 0.8, Math.max(0, v)) : 0);
+  return { droite: d.droite, gauche: d.gauche, pauseGauche: pause(d.pauseGauche, d.droite), pauseDroite: pause(d.pauseDroite, d.gauche) };
 }

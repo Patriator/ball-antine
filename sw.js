@@ -1,8 +1,9 @@
 // Réseau d'abord, copie locale si le court n'a pas de réseau.
-const CACHE = 'ball-antine-4';
+const CACHE = 'ball-antine-5';
 const FICHIERS = ['./', 'index.html', 'style.css', 'manifest.webmanifest', 'icone.svg',
   'js/app.js', 'js/machine.js', 'js/protocole.js', 'js/bluetooth.js', 'js/simulateur.js',
-  'js/carnet.js', 'js/seance.js', 'js/vues.js', 'js/limites.js', 'js/balayage.js'];
+  'js/carnet.js', 'js/seance.js', 'js/vues.js', 'js/limites.js', 'js/balayage.js',
+  'js/parametres.js', 'js/vue-mesures.js'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FICHIERS)).then(() => self.skipWaiting()));

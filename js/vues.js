@@ -6,7 +6,7 @@ export const nomEffet = (e) => (e === 0 ? 'À plat' : `${e > 0 ? 'Lifté' : 'Cou
 
 export function resume(e) {
   return [
-    `Vitesse ${e.vitesse} %`, nomEffet(e.effet).toLowerCase(), `intervalle ${e.intervalle} s`,
+    `Vitesse ${e.vitesse} %`, nomEffet(e.effet).toLowerCase(), `intervalle ${e.intervalle}`,
     e.oscillation && !e.parcours.length && 'oscillation', e.elevation !== null && `hauteur ${e.elevation}`,
     e.alternance > 0 && `${CYCLES[e.cycle]} ${e.alternance === 1 ? 'à chaque balle' : `toutes les ${e.alternance} balles`}`,
     e.parcours.length > 0 && `parcours : ${e.parcours.map((z) => `${z.balles} ${z.zone === 0.5 ? 'au centre' : `à ${nomZone(z.zone)}`}${z.effet === null ? '' : ` (${EFFETS_ZONE[z.effet]})`}`).join(' puis ')}`,
@@ -15,12 +15,12 @@ export function resume(e) {
 
 const EFFETS_ZONE = { 1: 'lifté', 0: 'à plat', '-1': 'coupé' };
 
-function el(balise, props = {}, ...enfants) {
+export function el(balise, props = {}, ...enfants) {
   const n = Object.assign(document.createElement(balise), props);
   n.append(...enfants);
   return n;
 }
-const bouton = (texte, onclick, className = '') => el('button', { type: 'button', textContent: texte, onclick, className });
+export const bouton = (texte, onclick, className = '') => el('button', { type: 'button', textContent: texte, onclick, className });
 
 /** Éditeur de parcours : modifie le tableau `etapes` sur place. */
 export function editeurParcours(racine, etapes, surChangement) {
@@ -39,11 +39,12 @@ export function editeurParcours(racine, etapes, surChangement) {
   racine.replaceChildren(...lignes, ajouter, el('p', { className: 'note', id: 'parcours-duree' }));
 }
 
-function boutonSupprimer(action) {
-  const b = bouton('Supprimer', () => {
+/** Demande un second appui avant d'agir. */
+export function boutonSupprimer(action, texte = 'Supprimer', confirmation = 'Confirmer la suppression') {
+  const b = bouton(texte, () => {
     if (b.dataset.sur) return action();
     b.dataset.sur = '1';
-    b.textContent = 'Confirmer la suppression';
+    b.textContent = confirmation;
   }, 'danger');
   return b;
 }
@@ -113,7 +114,7 @@ function editeur(racine, original, carnet, fermer) {
   racine.replaceChildren(form);
 }
 
-export function vueSeances(racine, carnet, options, { sauver, lancer }) {
+export function vueSeances(racine, carnet, options, { sauver, lancer, champCapacite }) {
   const noms = new Map(carnet.exercices.map((e) => [e.id, e.nom]));
   const modifier = (s) => {
     editeur(racine, s, carnet, (resultat) => {
@@ -132,12 +133,10 @@ export function vueSeances(racine, carnet, options, { sauver, lancer }) {
       bouton('Modifier', () => modifier(s)),
       boutonSupprimer(() => { carnet.seances.splice(carnet.seances.indexOf(s), 1); sauver(); }))));
 
-  const capacite = el('select', { onchange: () => { options.capacite = Number(capacite.value); sauver(); } },
-    ...[25, 50, 100].map((n) => el('option', { value: n, textContent: `${n} balles`, selected: n === options.capacite })));
   const voix = el('input', { type: 'checkbox', checked: options.voix, onchange: () => { options.voix = voix.checked; sauver(); } });
   racine.replaceChildren(el('div', { className: 'liste' }, ...fiches,
     Object.assign(bouton('Créer une séance', () => modifier(nouvelleSeance({ nom: 'Nouvelle séance', blocs: [{ exercice: carnet.exercices[0]?.id }] }))), { disabled: !carnet.exercices.length }),
     el('div', { className: 'panneau' },
-      el('label', {}, 'Balles chargées dans la trémie', capacite),
+      champCapacite,
       el('label', { className: 'case' }, voix, 'Annonces vocales'))));
 }

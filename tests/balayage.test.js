@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Balayage, plusLongTrajet } from '../js/balayage.js';
+import { Balayage, lireDurees, plusLongTrajet } from '../js/balayage.js';
 import { Machine } from '../js/machine.js';
 import { Simulateur } from '../js/simulateur.js';
 import { effetPour } from '../js/seance.js';
@@ -13,7 +13,7 @@ test('le calibrage déduit les durées des passages en butée', () => {
   const b = new Balayage();
   b.pivoter(true, 0);
   [['gauche', 1000], ['droite', 5000], ['gauche', 9200], ['droite', 13100], ['gauche', 17300]].forEach(([c, t]) => b.signaler(c, t));
-  assert.deepEqual(b.durees, { pause: 'aucune', droite: 3950, gauche: 4200 });
+  assert.deepEqual(b.durees, { droite: 3950, gauche: 4200 });
   assert.equal(b.dispersion(), 100);
 });
 
@@ -110,15 +110,21 @@ test('cycles d’effets, et anciens exercices inchangés', () => {
   assert.deepEqual(suite(undefined), [20, 0, -20, 20]);
 });
 
-test('pause en butée : le centre est juste dans les deux sens', () => {
-  for (const pause of ['droite', 'gauche']) for (const [droite, gauche] of [[4100, 3400], [3400, 4100]]) {
-    // Machine réelle : 3,4 s de trajet dans chaque sens, 0,7 s de pause d'un côté.
-    const reel = Object.assign(new Balayage({ droite: 4100, gauche: 3400, pause }), { x: 0, sens: 1 });
-    const calcul = new Balayage({ droite, gauche, pause });
-    calcul.signaler('gauche', 0);
-    calcul.attente = 0;
-    for (let i = 0, t = 0; i < 12; i++) {
-      const cible = [0.5, 1, 0.5, 0][i % 4];
+test('pauses en butée : le centre est juste dans les deux sens', () => {
+  for (const [pauseGauche, pauseDroite] of [[700, 0], [0, 700], [300, 500]]) {
+    const durees = { droite: 3400 + pauseGauche, gauche: 3400 + pauseDroite, pauseGauche, pauseDroite };
+    const reel = Object.assign(new Balayage(durees), { x: 0, sens: 1, attente: pauseGauche });
+    // Calibrage par des appuis à l'arrivée en butée, avec les seules pauses saisies.
+    const calcul = new Balayage({ droite: 1, gauche: 1, pauseGauche, pauseDroite });
+    calcul.pivoter(true, 0);
+    let t = 0;
+    for (let i = 0; i < 6; i++) { calcul.signaler(i % 2 ? 'droite' : 'gauche', t); if (i < 5) t += i % 2 ? durees.gauche : durees.droite; }
+    assert.deepEqual(calcul.durees, durees);
+    calcul.signaler('droite', t);
+    calcul.pivoter(false, t);
+    Object.assign(reel, { x: 1, sens: -1, attente: pauseDroite });
+    for (let i = 0; i < 12; i++) {
+      const cible = [0.5, 0, 0.5, 1][i % 4];
       const d = calcul.trajetVers(cible);
       for (const b of [reel, calcul]) { b.pivoter(true, t); b.pivoter(false, t + d); }
       t += d + 1000;
@@ -128,23 +134,22 @@ test('pause en butée : le centre est juste dans les deux sens', () => {
 });
 
 test('ignorer la pause décale le centre d’environ 10 %', () => {
-  const reel = Object.assign(new Balayage({ droite: 4100, gauche: 3400, pause: 'droite' }), { x: 0 });
+  const reel = Object.assign(new Balayage({ droite: 4100, gauche: 3400, pauseGauche: 700 }), { x: 0, attente: 700 });
   const calcul = Object.assign(new Balayage({ droite: 4100, gauche: 3400 }), { x: 0 });
   const d = calcul.trajetVers(0.5);
   reel.pivoter(true, 0);
   reel.pivoter(false, d);
-  proche(reel.x, 0.6, 0.01);
+  proche(reel.x, 0.4, 0.01);
 });
 
-test('un appui à l’arrivée ou au redémarrage recale correctement', () => {
-  const arrivee = new Balayage({ droite: 4100, gauche: 3400, pause: 'gauche' });
-  arrivee.pivoter(true, 0);
-  arrivee.signaler('gauche', 0);
-  assert.equal(arrivee.attente, 700);
-  const depart = new Balayage({ droite: 4100, gauche: 3400, pause: 'droite' });
-  depart.pivoter(true, 0);
-  depart.signaler('droite', 0);
-  assert.equal(depart.attente, 0);
+test('durées enregistrées : ancien format repris, valeurs absurdes écartées', () => {
+  const lire = (o) => lireDurees(JSON.stringify(o));
+  assert.deepEqual(lire({ droite: 4100, gauche: 3400, pause: 'aucune' }), { droite: 4100, gauche: 3400, pauseGauche: 0, pauseDroite: 0 });
+  assert.deepEqual(lire({ droite: 4100, gauche: 3400, pause: 'gauche' }), { droite: 4100, gauche: 3400, pauseGauche: 700, pauseDroite: 0 });
+  assert.deepEqual(lire({ droite: 4100, gauche: 3400, pause: 'droite' }), { droite: 3400, gauche: 4100, pauseGauche: 0, pauseDroite: 700 });
+  assert.equal(lire({ droite: 4000, gauche: 4000, pauseGauche: 9000 }).pauseGauche, 3200);
+  assert.equal(lireDurees('{'), null);
+  assert.equal(lireDurees(null), null);
 });
 
 test('plus long trajet d’un parcours', () => {
